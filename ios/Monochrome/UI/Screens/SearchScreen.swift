@@ -17,7 +17,6 @@ struct SearchScreen: View {
     @State private var state: SearchState = .idle
     @State private var attempt = 0
     @State private var playlists: [CatalogPlaylist] = []
-    @State private var suggestions: [Track] = []
     @FocusState private var focused: Bool
     @Environment(PlayerEngine.self) private var player
 
@@ -51,15 +50,6 @@ struct SearchScreen: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
                 .simultaneousGesture(TapGesture().onEnded { focused = false })
-                .overlay(alignment: .top) {
-                    if focused && !trimmed.isEmpty && !suggestions.isEmpty {
-                        SearchSuggestions(term: trimmed, tracks: suggestions) { query = $0; library.recordSearch($0); focused = false } play: { t in
-                            library.recordSearch(query)
-                            focused = false
-                            player.play([t], from: "Search")
-                        }
-                    }
-                }
         }
         .background(Mono.black)
         .hideNavBar()
@@ -89,13 +79,6 @@ struct SearchScreen: View {
                 guard !Task.isCancelled else { return }
                 state = .failed("Search is unavailable right now")
             }
-        }
-        .task(id: trimmed) {
-            let q = trimmed
-            guard !q.isEmpty, SearchLink(q) == nil, let pages = model.pages else { suggestions = []; return }
-            try? await Task.sleep(for: .milliseconds(180))
-            guard !Task.isCancelled, let r = try? await pages.searchTracks(q, limit: 8), !Task.isCancelled else { return }
-            suggestions = Array(r.prefix(7))
         }
         .onChange(of: query) { _, q in
             guard let link = SearchLink(q.trimmingCharacters(in: .whitespacesAndNewlines)) else { return }
@@ -149,7 +132,7 @@ struct SearchScreen: View {
         .padding(.leading, 14)
         .padding(.trailing, 4)
         .frame(height: 50)
-        .background(Mono.elevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .glassField()
     }
 
     @ViewBuilder private var content: some View {
@@ -373,51 +356,6 @@ private enum SearchLink {
         case "playlist": self = .catalogPlaylist(id)
         default: return nil
         }
-    }
-}
-
-private struct SearchSuggestions: View {
-    let term: String
-    let tracks: [Track]
-    let pick: (String) -> Void
-    let play: (Track) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button { pick(term) } label: {
-                HStack(spacing: 14) {
-                    Image(systemName: "magnifyingglass").font(.system(size: 16, weight: .semibold)).foregroundStyle(Mono.muted).frame(width: 40)
-                    Text(term).mono(.bodyLarge).foregroundStyle(Mono.text).lineLimit(1)
-                    Spacer()
-                }
-                .padding(.horizontal, 12)
-                .frame(height: 48)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(RowPressStyle())
-            ForEach(tracks) { t in
-                Button { play(t) } label: {
-                    HStack(spacing: 14) {
-                        Artwork(url: t.artwork, radius: 4, pixels: 120).frame(width: 40, height: 40)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(t.title).mono(.titleSmall).foregroundStyle(Mono.text).lineLimit(1)
-                            Text("Song · \(t.artistLine)").mono(.bodySmall).foregroundStyle(Mono.muted).lineLimit(1)
-                        }
-                        Spacer()
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(RowPressStyle())
-            }
-        }
-        .padding(.vertical, 6)
-        .background(Mono.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Mono.line, lineWidth: 1))
-        .shadow(color: .black.opacity(0.5), radius: 16, y: 8)
-        .padding(.horizontal, 16)
-        .padding(.top, 6)
     }
 }
 

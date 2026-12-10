@@ -30,7 +30,7 @@ struct LikedTracksList: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
-            .background(Mono.elevated, in: Capsule())
+            .glassField()
             IconButton(icon: cards ? "list.bullet" : "square.grid.2x2", size: 17, color: Mono.muted, frame: 38) { cards.toggle() }
                 .accessibilityLabel(cards ? "List view" : "Card view")
         }

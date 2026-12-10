@@ -154,8 +154,7 @@ private struct SizedSheet: ViewModifier {
             .frame(maxHeight: .infinity, alignment: .top)
             .presentationDetents([.height(height)])
             .presentationDragIndicator(.visible)
-            .presentationBackground(Mono.raised)
-            .presentationCornerRadius(24)
+            .sheetChrome()
     }
 }
 
@@ -333,8 +332,7 @@ struct AddToPlaylistSheet: View {
         }
         .presentationDetents(ordered.count > 5 ? [.medium, .large] : [.medium])
         .presentationDragIndicator(.visible)
-        .presentationBackground(Mono.raised)
-        .presentationCornerRadius(24)
+        .sheetChrome()
         .sheet(isPresented: $creating) {
             PlaylistEditor(initial: nil) { name, description, cover, isPublic in
                 let p = library.createPlaylist(name: name, tracks: tracks, description: description, cover: cover, isPublic: isPublic)
@@ -380,7 +378,7 @@ struct EditorField: View {
                 .lineLimit(axis == .vertical ? 2...5 : 1...1)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 12)
-                .background(Mono.elevated, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .glassField(radius: 10)
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(error ? Mono.error : .clear, lineWidth: 1))
             if let hint {
                 Text(hint).mono(.bodySmall).foregroundStyle(error ? Mono.error : Mono.faint)
@@ -415,11 +413,10 @@ struct EditorScaffold<Content: View>: View {
                     Button(confirm, action: onSave).foregroundStyle(canSave ? Mono.text : Mono.faint).disabled(!canSave).fontWeight(.semibold)
                 }
             }
-            .toolbarBackground(Mono.raised, for: .navigationBar)
+            .sheetBarBackground()
         }
         .presentationDetents([.large])
-        .presentationBackground(Mono.raised)
-        .presentationCornerRadius(24)
+        .sheetChrome()
     }
 }
 
@@ -633,7 +630,6 @@ struct AddToFolderSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .presentationBackground(Mono.raised)
-        .presentationCornerRadius(24)
+        .sheetChrome()
     }
 }

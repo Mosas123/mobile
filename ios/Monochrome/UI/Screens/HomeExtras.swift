@@ -106,7 +106,7 @@ struct GenreScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 4) {
-                    IconButton(icon: "chevron.left", size: 18, frame: 44) { dismiss() }
+                    IconButton(icon: "chevron.left", size: 18, frame: 44, glass: true) { dismiss() }
                     Text(name).mono(.titleLarge).foregroundStyle(Mono.text).lineLimit(1)
                     Spacer()
                 }

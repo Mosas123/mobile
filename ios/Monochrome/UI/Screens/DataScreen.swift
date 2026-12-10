@@ -106,13 +106,6 @@ struct DataSettingsScreen: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                HStack(spacing: 4) {
-                    IconButton(icon: "chevron.left", size: 18, frame: 44) { dismiss() }
-                    Text("Data").mono(.titleLarge).foregroundStyle(Mono.text)
-                    Spacer()
-                }
-                .padding(.horizontal, 4)
-                .padding(.vertical, 4)
                 DataGroupTitle(title: "Backups")
                 DataRow(title: "Library Backup", subtitle: "Export or import your library and history as JSON") {
                     SmallButton(title: "Export") { backup(.library) }
@@ -164,7 +157,7 @@ struct DataSettingsScreen: View {
             }
         }
         .background(Mono.black)
-        .hideNavBar()
+        .nativeNav("Data")
         .disabled(busy)
         .task {
             if let tools = DataTools(model.data) { settings = tools.settings() }

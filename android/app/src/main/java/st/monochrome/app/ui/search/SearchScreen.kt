@@ -109,18 +109,11 @@ class SearchViewModel(private val api: CatalogApi, private val pages: Pages) : V
     private val _results = MutableStateFlow<Loadable<SearchResults>?>(null)
     val results: StateFlow<Loadable<SearchResults>?> = _results.asStateFlow()
     val playlists = MutableStateFlow(emptyList<CatalogPlaylist>())
-    val suggestions = MutableStateFlow(emptyList<Track>())
     val exhausted = MutableStateFlow(emptySet<Filter>())
     val loadingMore = MutableStateFlow(false)
     private var searched = ""
 
     init {
-        viewModelScope.launch {
-            query.map { it.trim() }.distinctUntilChanged().debounce(180).collectLatest { q ->
-                suggestions.value = if (q.length < 2 || SearchLink.parse(q) != null) emptyList()
-                else runCatching { pages.searchTracks(q, 8).take(7) }.getOrDefault(emptyList())
-            }
-        }
         viewModelScope.launch {
             query.map { it.trim() }.distinctUntilChanged().debounce(320).collectLatest { q ->
                 if (q.isEmpty() || SearchLink.parse(q) != null) {
@@ -185,12 +178,10 @@ fun SearchScreen(initialQuery: String?, contentPadding: PaddingValues) {
     val filter by vm.filter.collectAsStateWithLifecycle()
     val results by vm.results.collectAsStateWithLifecycle()
     val playlists by vm.playlists.collectAsStateWithLifecycle()
-    val suggestions by vm.suggestions.collectAsStateWithLifecycle()
     val exhausted by vm.exhausted.collectAsStateWithLifecycle()
     val loadingMore by vm.loadingMore.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var focused by remember { mutableStateOf(false) }
-    var suggestRect by remember { mutableStateOf(Rect.Zero) }
     val lib by mono.library.state.collectAsStateWithLifecycle()
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
@@ -228,7 +219,7 @@ fun SearchScreen(initialQuery: String?, contentPadding: PaddingValues) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     val p = down.position + rootOffset
-                    if (!fieldRect.contains(p) && !(focused && suggestRect.contains(p))) focusManager.clearFocus()
+                    if (!fieldRect.contains(p)) focusManager.clearFocus()
                 }
             },
     ) {
@@ -289,13 +280,6 @@ fun SearchScreen(initialQuery: String?, contentPadding: PaddingValues) {
                     icon = Icons.Rounded.SearchOff,
                 ) else Results(r.value, playlists, filter, contentPadding, commit, filter !in exhausted, loadingMore) { vm.loadMore(filter) }
             }
-            if (focused && query.isNotBlank() && suggestions.isNotEmpty()) Suggestions(
-                query.trim(),
-                suggestions,
-                Modifier.onGloballyPositioned { suggestRect = it.boundsInRoot() },
-                pick = { vm.query.value = it; mono.library.recordSearch(it); focusManager.clearFocus() },
-                play = { mono.library.recordSearch(query); focusManager.clearFocus(); mono.player.play(listOf(it), from = "Search") },
-            )
         }
     }
 }
@@ -478,25 +462,6 @@ private fun TopResultCard(top: TopResult, commit: () -> Unit) {
 private data class Quad(val a: String?, val b: String, val c: String, val d: Boolean)
 
 private fun playlistSubtitle(p: CatalogPlaylist) = p.trackCount?.takeIf { it > 0 }?.let { "Playlist · $it tracks" } ?: "Playlist"
-
-@Composable
-private fun Suggestions(term: String, tracks: List<Track>, modifier: Modifier, pick: (String) -> Unit, play: (Track) -> Unit) {
-    LazyColumn(modifier.fillMaxSize().background(Mono.Black)) {
-        item {
-            Row(
-                Modifier.fillMaxWidth().clickable { pick(term) }.padding(horizontal = 20.dp).height(52.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Rounded.Search, null, tint = Mono.Muted, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(16.dp))
-                Text(term, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        items(tracks, key = { "s" + it.id }) { t ->
-            ListRow(t.artwork, t.title, "Song · ${t.artistLine}", explicit = t.explicit) { play(t) }
-        }
-    }
-}
 
 private sealed interface SearchLink {
     val id: String

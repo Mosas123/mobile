@@ -391,7 +391,7 @@ struct FolderScreen: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: 0) {
-                            IconButton(icon: "chevron.left", size: 18, frame: 44) { dismiss() }
+                            IconButton(icon: "chevron.left", size: 18, frame: 44, glass: true) { dismiss() }
                             Spacer()
                             IconButton(icon: "pencil", size: 18, color: Mono.muted, frame: 44) { editing = true }
                             IconButton(icon: "trash", size: 18, color: Mono.muted, frame: 44) { deleting = true }

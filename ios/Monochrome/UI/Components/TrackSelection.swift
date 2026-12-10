@@ -101,7 +101,7 @@ struct SelectionBar: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
-            .background(RoundedRectangle(cornerRadius: 16).fill(Mono.raised))
+            .glassPanel(radius: 20, fallback: Mono.raised)
             .padding(.horizontal, 8)
             .padding(.bottom, 6)
             .transition(.move(edge: .bottom).combined(with: .opacity))

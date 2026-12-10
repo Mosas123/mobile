@@ -21,14 +21,6 @@ struct HomePageSettings: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                HStack(spacing: 4) {
-                    IconButton(icon: "chevron.left", size: 18, frame: 44) { dismiss() }
-                    Text("Home page").mono(.titleLarge).foregroundStyle(Mono.text)
-                    Spacer()
-                }
-                .padding(.horizontal, 4)
-                .padding(.vertical, 4)
-                .padding(.bottom, 12)
                 HomeToggleRow(title: "Show Recommended Songs", subtitle: "Display recommended songs section on home page", on: $songs)
                 HomeToggleRow(title: "Show Recommended Albums", subtitle: "Display recommended albums section on home page", on: $albums)
                 HomeToggleRow(title: "Show Recommended Artists", subtitle: "Display recommended artists section on home page", on: $artists)
@@ -40,7 +32,7 @@ struct HomePageSettings: View {
         }
         .scrollIndicators(.hidden)
         .background(Mono.black)
-        .hideNavBar()
+        .nativeNav("Home page")
     }
 }
 

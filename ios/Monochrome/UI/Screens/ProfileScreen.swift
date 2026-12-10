@@ -35,7 +35,7 @@ struct ProfileScreen: View {
         content()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .topLeading) {
-                IconButton(icon: "chevron.left", size: 18, frame: 44) { dismiss() }
+                IconButton(icon: "chevron.left", size: 18, frame: 44, glass: true) { dismiss() }
                     .padding(.leading, 4)
             }
     }

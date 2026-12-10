@@ -66,7 +66,7 @@ struct PlaylistTracks: View {
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 9)
-                    .background(Mono.elevated, in: Capsule())
+                    .glassField()
                     Menu {
                         Picker("Sort", selection: $sort) {
                             ForEach(PlaylistSort.all, id: \.self) { Text($0.label).tag($0) }
@@ -76,7 +76,7 @@ struct PlaylistTracks: View {
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(sort == .custom ? Mono.muted : Mono.text)
                             .frame(width: 38, height: 38)
-                            .background(sort == .custom ? Color.clear : Mono.elevated, in: Circle())
+                            .glassCircleToggle(selected: sort != .custom)
                     }
                     .accessibilityLabel("Sort: \(sort.label)")
                     if editable { PlaylistExportButton(playlist: playlist) }

@@ -109,7 +109,7 @@ private struct FxChip: View {
                 .foregroundStyle(on ? Color.black : Mono.text)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
-                .background(on ? Mono.text : Mono.elevated, in: Capsule())
+                .glassChip(selected: on)
         }
         .buttonStyle(PressStyle())
     }
@@ -266,13 +266,6 @@ struct AudioEffectsScreen: View {
         let corrected = hasMeasurement ? zip(fx.curves.measurement, eq).map { FreqPoint(freq: $0.freq, gain: $0.gain + (s.eqEnabled ? $1.gain : 0)) } : []
         ScrollView {
             VStack(spacing: 0) {
-                HStack(spacing: 4) {
-                    IconButton(icon: "chevron.left", size: 18, frame: 44) { dismiss() }
-                    Text("Audio effects").mono(.titleLarge).foregroundStyle(Mono.text)
-                    Spacer()
-                }
-                .padding(.horizontal, 4)
-                .padding(.vertical, 4)
                 FxTitle(title: "Equalizer")
                 FxToggleRow(title: "Equalizer", subtitle: "Graphic and parametric EQ with presets and AutoEQ", isOn: s.eqEnabled) { v in fx.edit { $0.eqEnabled = v } }
                 EqGraph(eq: eq, measurement: hasMeasurement ? fx.curves.measurement : [], target: hasMeasurement ? fx.curves.target : [], corrected: corrected, enabled: s.eqEnabled)
@@ -365,7 +358,7 @@ struct AudioEffectsScreen: View {
             }
         }
         .background(Mono.black)
-        .hideNavBar()
+        .nativeNav("Audio effects")
         .onDisappear { fx.flush() }
         .task(id: "\(query)|\(kind)") {
             if !query.isEmpty { try? await Task.sleep(for: .milliseconds(300)) }
@@ -422,7 +415,7 @@ struct AudioEffectsScreen: View {
         }
         .padding(.horizontal, 14)
         .frame(height: 46)
-        .background(Mono.elevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .glassField(radius: 12)
         .padding(.horizontal, 20)
         .padding(.top, 12)
         HStack(spacing: 8) {

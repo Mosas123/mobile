@@ -66,6 +66,7 @@
 		C166E25691ACFE2B8FAA3960 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05D360442BC17272DAFE7F90 /* Components.swift */; };
 		C18E91AB89EDA09F9829CAD6 /* PlayerEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA197978B98BE985E90E0A31 /* PlayerEngine.swift */; };
 		C4CB84256F337186A372B3EF /* AudioEffectsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B43DF7701B8EAF14CF6D1A78 /* AudioEffectsScreen.swift */; };
+		C7588FED126B4ECB3FEF095D /* Glass.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAD461E917805B143FA15497 /* Glass.swift */; };
 		CD59A33CC55C607FD46BDC6A /* SessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D488B4580FA912E560DAD109 /* SessionStore.swift */; };
 		D0F7A2D801C183B01D308047 /* PlaylistIO.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28C9A05F6E05C36D71CDB52B /* PlaylistIO.swift */; };
 		D1EB72F4AEBDEC1A66EFEFFF /* Accent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CE97BF4BE99023B9F268843 /* Accent.swift */; };
@@ -172,6 +173,7 @@
 		EAF0F69334A1B20E97FA912E /* LibraryScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryScreen.swift; sourceTree = "<group>"; };
 		ED6C7FA98F6E9FD8527D7151 /* AlbumSections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlbumSections.swift; sourceTree = "<group>"; };
 		F196F77C6B7ED460BAA55526 /* TrackMenuExtras.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackMenuExtras.swift; sourceTree = "<group>"; };
+		FAD461E917805B143FA15497 /* Glass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glass.swift; sourceTree = "<group>"; };
 		FC81BA1C82A21DB5B9344C95 /* ScrobblingScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrobblingScreen.swift; sourceTree = "<group>"; };
 		FDB4CF5729D6C508CB1A615E /* HomePageSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomePageSettings.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -268,6 +270,7 @@
 			children = (
 				6CE97BF4BE99023B9F268843 /* Accent.swift */,
 				7CCC14E6414CB5F3B4D9D348 /* Appearance.swift */,
+				FAD461E917805B143FA15497 /* Glass.swift */,
 				10FBC11300977AA4303BAB73 /* ImagePipeline.swift */,
 				6AA4C3E9FDF8C08898EC0204 /* Theme.swift */,
 			);
@@ -506,6 +509,7 @@
 				ABFB0C20FAA94E498A3EB2F9 /* DownloadStore.swift in Sources */,
 				3D9D60474047DCA3B390C30C /* Downloads.swift in Sources */,
 				493641269F4EDD58A845FBC2 /* FullPlayer.swift in Sources */,
+				C7588FED126B4ECB3FEF095D /* Glass.swift in Sources */,
 				BE52F6501D529E312200F1F5 /* HomeExtras.swift in Sources */,
 				B8967875C8BDAA2CFCA152AE /* HomeFeedStore.swift in Sources */,
 				B3E53FAFAB16090EA28E9DB7 /* HomePageSettings.swift in Sources */,

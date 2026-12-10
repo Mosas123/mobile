@@ -67,7 +67,7 @@ struct ArtistAbout: View {
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(Mono.text)
                             .frame(width: 36, height: 34)
-                            .background(Mono.elevated, in: Capsule())
+                            .glassField()
                     }
                     .accessibilityLabel("More links")
                 }
@@ -117,7 +117,7 @@ private struct LinkChip: View {
         .foregroundStyle(Mono.text)
         .padding(.horizontal, 12)
         .frame(height: 34)
-        .background(Mono.elevated, in: Capsule())
+        .glassField()
     }
 }
 
@@ -149,7 +149,7 @@ private struct BioSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .presentationBackground(Mono.raised)
+        .sheetBackground()
     }
 }
 
@@ -337,7 +337,7 @@ private struct DiscographySheet: View {
         .padding(20)
         .presentationDetents([.height(380)])
         .presentationDragIndicator(.visible)
-        .presentationBackground(Mono.raised)
+        .sheetBackground()
         .task {
             guard let pages = model.pages else { failed = true; return }
             do { disco = try await pages.discography(artist.id) } catch { failed = true }

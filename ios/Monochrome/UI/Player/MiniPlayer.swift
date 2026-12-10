@@ -99,3 +99,75 @@ private struct MiniProgress: View {
         }
     }
 }
+
+@available(iOS 26.1, *)
+struct AccessoryPlayer: View {
+    @Environment(PlayerEngine.self) private var player
+    @Environment(Router.self) private var router
+    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+    @State private var drag: CGFloat = 0
+
+    var body: some View {
+        if let track = player.currentTrack {
+            let inline = placement == .inline
+            HStack(spacing: 10) {
+                Artwork(url: track.artwork, radius: inline ? 4 : 6, pixels: 120)
+                    .frame(width: inline ? 26 : 34, height: inline ? 26 : 34)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(track.title).mono(.titleSmall).foregroundStyle(Mono.text).lineLimit(1)
+                    if !inline {
+                        Text(player.error ?? track.artistLine)
+                            .mono(.bodySmall)
+                            .foregroundStyle(player.error != nil ? Mono.error : Mono.muted)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .id(track.id)
+                .transition(.opacity)
+                Button { player.toggle() } label: {
+                    ZStack {
+                        Spinner(color: Mono.muted, lineWidth: 2)
+                            .frame(width: 28, height: 28)
+                            .opacity(player.buffering && player.playWhenReady ? 1 : 0)
+                        PlayPauseIcon(playing: player.playWhenReady, color: Mono.text, size: 20)
+                    }
+                    .frame(width: 38, height: 38)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PressStyle(scale: 0.86))
+                if !inline {
+                    Button { player.next() } label: {
+                        Image(systemName: "forward.fill")
+                            .font(.system(size: 18))
+                            .foregroundStyle(player.hasNext ? Mono.text : Mono.faint)
+                            .frame(width: 38, height: 38)
+                    }
+                    .buttonStyle(PressStyle(scale: 0.86))
+                    .disabled(!player.hasNext)
+                }
+            }
+            .padding(.leading, inline ? 10 : 8)
+            .padding(.trailing, 6)
+            .animation(.spring(ratio: 0.9, stiffness: 400), value: track.id)
+            .contentShape(Rectangle())
+            .offset(x: drag * 0.2)
+            .onTapGesture { expand() }
+            .gesture(
+                DragGesture(minimumDistance: 12)
+                    .onChanged { drag = $0.translation.width }
+                    .onEnded { v in
+                        let dx = v.translation.width, dy = v.translation.height
+                        if dy < -40 && abs(dy) > abs(dx) { expand() }
+                        else if dx < -100 { player.next() }
+                        else if dx > 100 { player.previous() }
+                        withAnimation(.spring(ratio: 0.8, stiffness: 500)) { drag = 0 }
+                    }
+            )
+        }
+    }
+
+    private func expand() {
+        withAnimation(.spring(ratio: 0.9, stiffness: 380)) { router.playerExpanded = true }
+    }
+}

@@ -55,21 +55,6 @@ extension SettingRow where Trailing == EmptyView {
     }
 }
 
-private struct ScreenBar: View {
-    let title: String
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        HStack(spacing: 4) {
-            IconButton(icon: "chevron.left", size: 18, frame: 44) { dismiss() }
-            Text(title).mono(.titleLarge).foregroundStyle(Mono.text)
-            Spacer()
-        }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 4)
-    }
-}
-
 struct SettingsScreen: View {
     @Environment(LibraryStore.self) private var library
     @Environment(DownloadStore.self) private var downloads
@@ -86,7 +71,6 @@ struct SettingsScreen: View {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
         ScrollView {
             VStack(spacing: 0) {
-                ScreenBar(title: "Settings")
                 GroupTitle(title: "Account")
                 Button { router.open(account.user == nil ? .login : .account) } label: {
                     HStack(spacing: 14) {
@@ -196,7 +180,7 @@ struct SettingsScreen: View {
             }
         }
         .background(Mono.black)
-        .hideNavBar()
+        .nativeNav("Settings")
         .task { cacheBytes = await ImagePipeline.shared.diskUsage }
         .sheet(isPresented: $editingAPI) { APIEditor() }
         .navigationDestination(isPresented: $scrobbling) { ScrobblingScreen() }
@@ -311,9 +295,6 @@ struct LoginScreen: View {
         }()
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                IconButton(icon: "chevron.left", size: 18, frame: 44) { dismiss() }
-                    .padding(.leading, -20)
-                    .padding(.bottom, 4)
                 Text(mode == .signIn ? "Sign in" : mode == .signUp ? "Create account" : "Reset password")
                     .mono(.headlineLarge).foregroundStyle(Mono.text)
                     .contentTransition(.opacity)
@@ -403,7 +384,7 @@ struct LoginScreen: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Mono.black)
-        .hideNavBar()
+        .nativeNav("", large: false)
         .onChange(of: account.authSerial) {
             if case .signedIn = account.lastAuth { dismiss() }
         }
@@ -484,7 +465,7 @@ private struct LoginField: View {
         }
         .padding(.leading, 16)
         .padding(.trailing, 4)
-        .background(Mono.elevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .glassField(radius: 12)
     }
 }
 
@@ -507,7 +488,6 @@ struct AccountScreen: View {
                 let profile = account.profile
                 ScrollView {
                     VStack(spacing: 0) {
-                        ScreenBar(title: "Account")
                         VStack(spacing: 0) {
                             Artwork(url: profile?.avatarUrl ?? u.image, circle: true, pixels: 336).frame(width: 112, height: 112).padding(.bottom, 16)
                             Text(profile?.displayName ?? u.name ?? profile?.username ?? "Your account").mono(.headlineMedium).foregroundStyle(Mono.text)
@@ -544,7 +524,7 @@ struct AccountScreen: View {
             }
         }
         .background(Mono.black)
-        .hideNavBar()
+        .nativeNav("Account")
         .sheet(isPresented: Binding(get: { dialog == .edit }, set: { if !$0 { dialog = nil } })) { ProfileEditor() }
         .alert("Sign out?", isPresented: Binding(get: { dialog == .signOut }, set: { if !$0 { dialog = nil } })) {
             Button("Cancel", role: .cancel) {}

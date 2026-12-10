@@ -59,13 +59,6 @@ struct PlaybackSettingsScreen: View {
         @Bindable var s = player.audio.settings
         ScrollView {
             VStack(spacing: 0) {
-                HStack(spacing: 4) {
-                    IconButton(icon: "chevron.left", size: 18, frame: 44) { dismiss() }
-                    Text("Playback").mono(.titleLarge).foregroundStyle(Mono.text)
-                    Spacer()
-                }
-                .padding(.horizontal, 4)
-                .padding(.vertical, 4)
                 SectionTitle(title: "Speed")
                 OptionRow(title: "Playback Speed", subtitle: "Currently \(s.speedLabel)") {
                     if s.speed != 1 {
@@ -133,7 +126,7 @@ struct PlaybackSettingsScreen: View {
             }
         }
         .background(Mono.black)
-        .hideNavBar()
+        .nativeNav("Playback")
     }
 
     private var divider: some View {

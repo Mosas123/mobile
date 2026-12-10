@@ -80,7 +80,7 @@ private struct Pending<Content: View>: View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .topLeading) {
-                IconButton(icon: "chevron.left", size: 18, frame: 44) { dismiss() }
+                IconButton(icon: "chevron.left", size: 18, frame: 44, glass: true) { dismiss() }
                     .padding(.leading, 4)
             }
     }
@@ -206,6 +206,7 @@ private struct AlbumHeader: View {
                 Artwork(url: album.artwork, radius: 8, pixels: 900)
                     .frame(width: side, height: side)
                     .shadow(color: accent.opacity(0.45), radius: 24, y: 8)
+                    .pullGrow(rest: top + 64)
                     .frame(maxWidth: .infinity)
             }
             .aspectRatio(1 / 0.68, contentMode: .fit)
@@ -231,7 +232,7 @@ private struct AlbumHeader: View {
             ZStack {
                 SoftCover(url: album.artwork).opacity(0.9)
                 LinearGradient(colors: [accent.opacity(0.55), Mono.black.opacity(0.7), Mono.black], startPoint: .top, endPoint: .bottom)
-            }
+            }.stretchy()
         }
     }
 }
@@ -324,14 +325,16 @@ private struct ParallaxHero: View {
             let minY = g.frame(in: .named("detail")).minY
             let pull = max(minY, 0)
             let scrolled = max(-minY, 0)
-            Artwork(url: url, radius: 0, pixels: 1200)
+            ZStack {
+                Artwork(url: url, radius: 0, pixels: 1200)
+                    .frame(width: g.size.width, height: height + pull)
+                    .offset(y: scrolled * 0.45)
+                LinearGradient(stops: [.init(color: .black.opacity(0.25), location: 0), .init(color: .clear, location: 0.55), .init(color: Mono.black, location: 1)], startPoint: .top, endPoint: .bottom)
+            }
                 .frame(width: g.size.width, height: height + pull)
-                .offset(y: scrolled * 0.45 - pull)
-                .frame(width: g.size.width, height: height, alignment: .top)
                 .clipped()
-                .overlay {
-                    LinearGradient(stops: [.init(color: .black.opacity(0.25), location: 0), .init(color: .clear, location: 0.55), .init(color: Mono.black, location: 1)], startPoint: .top, endPoint: .bottom)
-                }
+                .offset(y: -pull)
+                .frame(width: g.size.width, height: height, alignment: .top)
                 .overlay(alignment: .bottomLeading) {
                     Text(name).mono(.displayMedium).foregroundStyle(Mono.text).lineLimit(2)
                         .padding(.horizontal, 20).padding(.vertical, 12)
@@ -388,7 +391,7 @@ private struct CollectionBody: View {
             .padding(.top, top + 72)
             .padding(.bottom, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(LinearGradient(colors: [tint.opacity(0.45), Mono.black], startPoint: .top, endPoint: .bottom))
+            .background(LinearGradient(colors: [tint.opacity(0.45), Mono.black], startPoint: .top, endPoint: .bottom).stretchy())
             if tracks.isEmpty {
                 if liked {
                     MessageState(icon: "heart", title: "Songs you like will appear here", message: "Tap the heart in the player to save a song.")
@@ -638,7 +641,7 @@ private struct PlaylistContent: View {
         .padding(.top, top + 64)
         .padding(.bottom, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(LinearGradient(colors: [accent.opacity(0.45), Mono.black], startPoint: .top, endPoint: .bottom))
+        .background(LinearGradient(colors: [accent.opacity(0.45), Mono.black], startPoint: .top, endPoint: .bottom).stretchy())
     }
 
     private func handle(_ key: String) -> some Gesture {

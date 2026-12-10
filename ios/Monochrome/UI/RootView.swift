@@ -7,6 +7,27 @@ struct RootView: View {
 
     var body: some View {
         @Bindable var router = router
+        Group {
+            if #available(iOS 26.1, *) {
+                GlassRoot()
+            } else {
+                legacy
+            }
+        }
+        .environment(\.accent, model.accent)
+        .sheet(item: $router.trackMenu) { track in
+            TrackMenuSheet(track: track)
+        }
+        .sheet(item: Binding(get: { router.addToPlaylist.map(TrackBatch.init) }, set: { router.addToPlaylist = $0?.tracks })) { batch in
+            AddToPlaylistSheet(tracks: batch.tracks)
+        }
+        .exportHost()
+        .onChange(of: player.active) { _, active in if !active { router.playerExpanded = false } }
+        .task(id: player.currentTrack?.artwork) { await model.updateAccent(for: player.currentTrack?.artwork) }
+
+    }
+
+    private var legacy: some View {
         ZStack(alignment: .bottom) {
                 ZStack {
                     ForEach(Tab.allCases, id: \.self) { tab in
@@ -61,19 +82,64 @@ struct RootView: View {
             }
             .background(Mono.black)
             .animation(.spring(ratio: 0.86, stiffness: 340), value: player.active)
-        .environment(\.accent, model.accent)
-        .sheet(item: $router.trackMenu) { track in
-            TrackMenuSheet(track: track)
-        }
-        .sheet(item: Binding(get: { router.addToPlaylist.map(TrackBatch.init) }, set: { router.addToPlaylist = $0?.tracks })) { batch in
-            AddToPlaylistSheet(tracks: batch.tracks)
-        }
-        .exportHost()
-        .onChange(of: player.active) { _, active in if !active { router.playerExpanded = false } }
-        .task(id: player.currentTrack?.artwork) { await model.updateAccent(for: player.currentTrack?.artwork) }
     }
 }
 
+@available(iOS 26.1, *)
+private struct GlassRoot: View {
+    @Environment(Router.self) private var router
+    @Environment(PlayerEngine.self) private var player
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            TabView(selection: Binding(get: { router.tab }, set: { router.select($0) })) {
+                ForEach(Tab.allCases, id: \.self) { tab in
+                    SwiftUI.Tab(tab.title, systemImage: tab.selectedIcon, value: tab, role: tab == .search ? .search : nil) {
+                        TabStack(tab: tab)
+                    }
+                }
+            }
+            .tabBarMinimizeBehavior(.onScrollDown)
+            .tabViewBottomAccessory(isEnabled: player.active) { AccessoryPlayer() }
+            .environment(\.glassChrome, true)
+
+            if router.playerExpanded, player.active {
+                FullPlayer()
+                    .transition(.asymmetric(
+                        insertion: .move(edge: .bottom).combined(with: .opacity).animation(.spring(ratio: 0.9, stiffness: 300)),
+                        removal: .move(edge: .bottom).animation(.easeIn(duration: 0.28))
+                    ))
+                    .zIndex(2)
+            }
+
+            ChallengeHost()
+                .padding(.bottom, router.playerExpanded && player.active ? 140 : (player.active ? 120 : 64))
+                .zIndex(3)
+        }
+        .background(Mono.black)
+        .animation(.spring(ratio: 0.86, stiffness: 340), value: player.active)
+    }
+}
+
+private struct BottomOverlays: View {
+    @Environment(AppModel.self) private var model
+    @Environment(Router.self) private var router
+
+    var body: some View {
+        VStack(spacing: 0) {
+            OfflineBanner()
+                .padding(.bottom, 10)
+                .animation(.spring(ratio: 0.9, stiffness: 300), value: model.downloads.offline)
+            SelectionBar()
+            if let toast = router.toast {
+                Toast(text: toast)
+                    .padding(.bottom, 12)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(ratio: 0.86, stiffness: 340), value: router.toast)
+    }
+}
 struct TrackBatch: Identifiable {
     let tracks: [Track]
     var id: String { tracks.map(\.id).joined(separator: ",") }
@@ -82,6 +148,7 @@ struct TrackBatch: Identifiable {
 struct TabStack: View {
     let tab: Tab
     @Environment(Router.self) private var router
+    @Environment(\.glassChrome) private var glass
 
     var body: some View {
         NavigationStack(path: router.path(tab)) {
@@ -90,6 +157,9 @@ struct TabStack: View {
                 .navigationDestination(for: Route.self) { route in
                     destination(route).bottomBarInset()
                 }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if glass { BottomOverlays() }
         }
     }
 
@@ -162,10 +232,11 @@ extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
 
 private struct BottomBarInset: ViewModifier {
     @Environment(PlayerEngine.self) private var player
+    @Environment(\.glassChrome) private var glass
 
     func body(content: Content) -> some View {
         content.safeAreaInset(edge: .bottom, spacing: 0) {
-            Color.clear.frame(height: 64 + (player.active ? 76 : 24))
+            Color.clear.frame(height: glass ? 16 : 64 + (player.active ? 76 : 24))
         }
     }
 }

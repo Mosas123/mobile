@@ -50,8 +50,8 @@ struct HomeScreen: View {
     private var header: some View {
         HStack(spacing: 0) {
             Text(greeting).mono(.headlineLarge).foregroundStyle(Mono.text).frame(maxWidth: .infinity, alignment: .leading)
-            IconButton(icon: "clock.arrow.circlepath", size: 20, frame: 44) { router.open(.collection(.history)) }
-            IconButton(icon: "gearshape", size: 20, frame: 44) { router.open(.settings) }
+            IconButton(icon: "clock.arrow.circlepath", size: 20, frame: 44, glass: true) { router.open(.collection(.history)) }
+            IconButton(icon: "gearshape", size: 20, frame: 44, glass: true) { router.open(.settings) }
         }
         .padding(.leading, 20)
         .padding(.trailing, 8)
@@ -207,7 +207,7 @@ struct Chip: View {
                 .lineLimit(1)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
-                .background(selected ? Mono.text : Mono.elevated, in: Capsule())
+                .glassChip(selected: selected)
         }
         .buttonStyle(PressStyle())
         .animation(.easeOut(duration: 0.18), value: selected)
@@ -395,20 +395,36 @@ private struct Welcome: View {
                 router.select(.search)
                 router.searchFocusToken += 1
             } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .semibold)).foregroundStyle(.black)
-                    Text("Artists, songs or albums").mono(.bodyLarge).foregroundStyle(Color(hex: 0x444444))
-                    Spacer()
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 13)
-                .background(Mono.text, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                WelcomeSearchLabel()
             }
-            .buttonStyle(PressStyle())
+            .buttonStyle(.plain)
             .padding(.top, 18)
         }
         .padding(24)
         .background(LinearGradient(colors: [Color(hex: 0x1C1C1C), Color(hex: 0x0E0E0E)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .padding(16)
+    }
+}
+
+private struct WelcomeSearchLabel: View {
+    var body: some View {
+        if #available(iOS 26, *) {
+            row(icon: Mono.text, text: Mono.muted)
+                .glassEffect(.regular, in: .capsule)
+        } else {
+            row(icon: .black, text: Color(hex: 0x444444))
+                .background(Mono.text, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+    }
+
+    private func row(icon: Color, text: Color) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .semibold)).foregroundStyle(icon)
+            Text("Artists, songs or albums").mono(.bodyLarge).foregroundStyle(text)
+            Spacer()
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 13)
+        .contentShape(Rectangle())
     }
 }

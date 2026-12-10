@@ -10,13 +10,6 @@ struct AppearanceScreen: View {
         @Bindable var appearance = Appearance.shared
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 4) {
-                    IconButton(icon: "chevron.left", size: 18, frame: 44) { dismiss() }
-                    Text("Appearance").mono(.titleLarge).foregroundStyle(Mono.text)
-                    Spacer()
-                }
-                .padding(.horizontal, 4)
-                .padding(.vertical, 4)
                 title("Theme")
                 LazyVGrid(columns: columns, spacing: 14) {
                     ForEach(appearance.themes) { t in
@@ -60,7 +53,7 @@ struct AppearanceScreen: View {
             }
         }
         .background(Mono.black)
-        .hideNavBar()
+        .nativeNav("Appearance")
     }
 
     private func refreshAccent() {

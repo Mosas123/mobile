@@ -141,7 +141,7 @@ private struct SearchField: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .background(Mono.elevated, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .glassField(radius: 10)
     }
 }
 

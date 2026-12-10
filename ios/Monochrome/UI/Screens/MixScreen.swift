@@ -69,7 +69,7 @@ struct MixScreen: View {
         }
         .overlay(alignment: .topLeading) {
             if case .ready = state {} else {
-                IconButton(icon: "chevron.left", size: 18, frame: 44) { dismiss() }.padding(.leading, 4)
+                IconButton(icon: "chevron.left", size: 18, frame: 44, glass: true) { dismiss() }.padding(.leading, 4)
             }
         }
         .background(Mono.black)
@@ -146,6 +146,7 @@ private struct MixHeader: View {
                 Artwork(url: mix.cover, radius: 8, circle: mix.kind == "artist", pixels: 900)
                     .frame(width: side, height: side)
                     .shadow(color: accent.opacity(0.45), radius: 24, y: 8)
+                    .pullGrow(rest: top + 64)
                     .frame(maxWidth: .infinity)
             }
             .aspectRatio(1 / 0.68, contentMode: .fit)
@@ -165,7 +166,7 @@ private struct MixHeader: View {
             ZStack {
                 SoftCover(url: mix.cover).opacity(0.9)
                 LinearGradient(colors: [accent.opacity(0.55), .black.opacity(0.7), .black], startPoint: .top, endPoint: .bottom)
-            }
+            }.stretchy()
         }
     }
 }

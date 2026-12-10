@@ -38,7 +38,7 @@ struct TrackScreen: View {
         content()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .topLeading) {
-                IconButton(icon: "chevron.left", size: 18, frame: 44) { dismiss() }
+                IconButton(icon: "chevron.left", size: 18, frame: 44, glass: true) { dismiss() }
                     .padding(.leading, 4)
             }
     }
@@ -73,6 +73,7 @@ private struct TrackContent: View {
                         Artwork(url: track.artwork, radius: 8, pixels: 900)
                             .frame(width: side, height: side)
                             .shadow(color: accent.opacity(0.45), radius: 24, y: 8)
+                            .pullGrow(rest: top + 64)
                             .frame(maxWidth: .infinity)
                     }
                     .aspectRatio(1 / 0.68, contentMode: .fit)
@@ -107,7 +108,7 @@ private struct TrackContent: View {
                     ZStack {
                         SoftCover(url: track.artwork).opacity(0.9)
                         LinearGradient(colors: [accent.opacity(0.55), .black.opacity(0.7), .black], startPoint: .top, endPoint: .bottom)
-                    }
+                    }.stretchy()
                 }
                 HStack(spacing: 0) {
                     IconButton(icon: liked ? "heart.fill" : "heart", size: 24, color: liked ? accent : Mono.muted, frame: 48) {

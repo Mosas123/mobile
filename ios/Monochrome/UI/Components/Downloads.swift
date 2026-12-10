@@ -131,7 +131,7 @@ struct OfflineBanner: View {
             .foregroundStyle(Mono.text)
             .padding(.horizontal, 12)
             .frame(height: 28)
-            .background(Mono.elevated, in: Capsule())
+            .glassCapsule(fallback: Mono.elevated)
             .transition(.opacity.combined(with: .move(edge: .top)))
         }
     }

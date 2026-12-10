@@ -63,8 +63,7 @@ private struct MenuSheet: ViewModifier {
         .scrollBounceBehavior(.basedOnSize)
         .presentationDetents([.height(height)])
         .presentationDragIndicator(.visible)
-        .presentationBackground(Mono.raised)
-        .presentationCornerRadius(24)
+        .sheetChrome()
     }
 }
 
@@ -174,7 +173,7 @@ struct EntityMenuButton: View {
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 36, height: 36)
-                .background(Color.black.opacity(0.35), in: Circle())
+                .glassCircle(fallback: Color.black.opacity(0.35))
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }

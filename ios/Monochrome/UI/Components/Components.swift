@@ -17,16 +17,29 @@ struct IconButton: View {
     var size: CGFloat = 22
     var color: Color = Mono.text
     var frame: CGFloat = 44
+    var glass = false
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: size, weight: .medium))
-                .foregroundStyle(color)
-                .frame(width: frame, height: frame)
+        if glass, #available(iOS 26, *) {
+            Button(action: action) {
+                Image(systemName: icon)
+                    .font(.system(size: size * 0.9, weight: .semibold))
+                    .foregroundStyle(color)
+                    .frame(width: frame - 4, height: frame - 4)
+                    .glassEffect(.regular.interactive(), in: .circle)
+                    .frame(width: frame, height: frame)
+            }
+            .buttonStyle(.plain)
+        } else {
+            Button(action: action) {
+                Image(systemName: icon)
+                    .font(.system(size: size, weight: .medium))
+                    .foregroundStyle(color)
+                    .frame(width: frame, height: frame)
+            }
+            .buttonStyle(PressStyle(scale: 0.88))
         }
-        .buttonStyle(PressStyle(scale: 0.88))
     }
 }
 
@@ -136,7 +149,7 @@ struct PillButton: View {
             .foregroundStyle(filled ? Mono.onText : Mono.text)
             .padding(.horizontal, 18)
             .padding(.vertical, 9)
-            .background(filled ? Mono.text : Mono.elevated, in: Capsule())
+            .glassChip(selected: filled)
         }
         .buttonStyle(PressStyle())
     }
@@ -259,8 +272,19 @@ struct Toast: View {
             .foregroundStyle(Mono.onText)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .background(Mono.text, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .shadow(color: .black.opacity(0.3), radius: 10, y: 4)
+            .modifier(ToastChrome())
+    }
+}
+
+private struct ToastChrome: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            content.foregroundStyle(Mono.text).glassEffect(.regular, in: .capsule)
+        } else {
+            content
+                .background(Mono.text, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .shadow(color: .black.opacity(0.3), radius: 10, y: 4)
+        }
     }
 }
 
@@ -297,7 +321,7 @@ struct DetailScaffold<Content: View>: View {
                             .font(.system(size: 17, weight: .semibold))
                             .foregroundStyle(collapsed ? Mono.text : .white)
                             .frame(width: 36, height: 36)
-                            .background(Color.black.opacity(0.35 * (1 - barAlpha)), in: Circle())
+                            .glassCircle(fallback: Color.black.opacity(0.35 * (1 - barAlpha)))
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }

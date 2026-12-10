@@ -182,7 +182,7 @@ private struct TopBar: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            IconButton(icon: "chevron.down", size: 22, color: .white, frame: 48) {
+            IconButton(icon: "chevron.down", size: 22, color: .white, frame: 48, glass: true) {
                 withAnimation { router.playerExpanded = false }
             }
             Button {
@@ -197,7 +197,7 @@ private struct TopBar: View {
             }
             .buttonStyle(.plain)
             .disabled(track.albumId == nil)
-            IconButton(icon: "ellipsis", size: 20, color: .white, frame: 48) { router.trackMenu = track }
+            IconButton(icon: "ellipsis", size: 20, color: .white, frame: 48, glass: true) { router.trackMenu = track }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)

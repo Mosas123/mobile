@@ -99,13 +99,6 @@ struct ScrobblingScreen: View {
         let s = hook.state
         ScrollView {
             VStack(spacing: 0) {
-                HStack(spacing: 4) {
-                    IconButton(icon: "chevron.left", size: 18, frame: 44) { dismiss() }
-                    Text("Scrobbling").mono(.titleLarge).foregroundStyle(Mono.text)
-                    Spacer()
-                }
-                .padding(.horizontal, 4)
-                .padding(.vertical, 4)
                 ScrobbleTitle(title: "General")
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
@@ -158,7 +151,7 @@ struct ScrobblingScreen: View {
             }
         }
         .background(Mono.black)
-        .hideNavBar()
+        .nativeNav("Scrobbling")
         .onAppear {
             hook.refresh()
             threshold = Double(hook.state.threshold)
@@ -289,7 +282,7 @@ private struct ScrobbleField: View {
             .autocorrectionDisabled()
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
-            .background(Mono.elevated, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .glassField(radius: 10)
             if let hint {
                 Text(hint).mono(.bodySmall).foregroundStyle(Mono.faint)
             }

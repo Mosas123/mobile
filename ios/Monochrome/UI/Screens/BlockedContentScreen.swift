@@ -8,19 +8,6 @@ struct BlockedContentScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 4) {
-                IconButton(icon: "chevron.left", size: 18, frame: 44) { dismiss() }
-                Text("Blocked content").mono(.titleLarge).foregroundStyle(Mono.text)
-                Spacer()
-                if menu.hasBlocked {
-                    Button("Clear all") { clearing = true }
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Mono.error)
-                        .padding(.horizontal, 12)
-                }
-            }
-            .padding(.horizontal, 4)
-            .padding(.vertical, 4)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if !menu.hasBlocked {
@@ -35,7 +22,15 @@ struct BlockedContentScreen: View {
             }
         }
         .background(Mono.black)
-        .hideNavBar()
+        .nativeNav("Blocked content")
+        .toolbar {
+            if menu.hasBlocked {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Clear all", role: .destructive) { clearing = true }
+                        .foregroundStyle(Mono.error)
+                }
+            }
+        }
         .alert("Clear all blocked content?", isPresented: $clearing) {
             Button("Cancel", role: .cancel) {}
             Button("Unblock all", role: .destructive) {

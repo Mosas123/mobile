@@ -298,7 +298,7 @@ final class AudioEffects {
         }
     }
 
-    private static func makeTap() -> MTAudioProcessingTap? {
+    nonisolated private static func makeTap() -> MTAudioProcessingTap? {
         let processor = TapProcessor()
         var callbacks = MTAudioProcessingTapCallbacks(
             version: kMTAudioProcessingTapCallbacksVersion_0,

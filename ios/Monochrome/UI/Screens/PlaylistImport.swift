@@ -77,11 +77,10 @@ private struct PlaylistImportSheet: View {
                     }
                 }
             }
-            .toolbarBackground(Mono.raised, for: .navigationBar)
+            .sheetBarBackground()
         }
         .presentationDetents([.large])
-        .presentationBackground(Mono.raised)
-        .presentationCornerRadius(24)
+        .sheetChrome()
         .interactiveDismissDisabled(task != nil || report != nil)
         .fileImporter(isPresented: $picking, allowedContentTypes: types(format)) { load($0) }
         .sheet(item: Binding(get: { exportURL.map(ExportedFile.init) }, set: { exportURL = $0?.url })) { f in

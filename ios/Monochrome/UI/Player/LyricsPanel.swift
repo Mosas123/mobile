@@ -235,7 +235,7 @@ private struct LyricsChip: View {
                 .foregroundStyle(on ? .black : .white.opacity(0.85))
                 .padding(.horizontal, 12)
                 .frame(height: 34)
-                .background(on ? .white : .white.opacity(0.12), in: Capsule())
+                .glassChip(selected: on, on: .white, off: .white.opacity(0.12))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
