@@ -433,7 +433,7 @@ impl Scrobbler {
         spawn(async move {
             tokio::time::sleep(Duration::from_secs(wait)).await;
             if this.retry_gen.load(Ordering::SeqCst) == gen {
-                this.flush_inner().await;
+                this.kick();
             }
         });
     }
