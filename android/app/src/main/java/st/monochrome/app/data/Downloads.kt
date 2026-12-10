@@ -1,0 +1,70 @@
+package st.monochrome.app.data
+
+import kotlinx.coroutines.flow.StateFlow
+import st.monochrome.core.DownloadProgress
+import st.monochrome.core.DownloadState
+import st.monochrome.core.DownloadSummary
+import st.monochrome.core.Downloads as CoreDownloads
+
+typealias DownloadItem = st.monochrome.core.DownloadItem
+typealias DownloadsState = st.monochrome.core.DownloadsState
+
+class Downloads internal constructor(
+    private val core: CoreDownloads,
+    val state: StateFlow<DownloadsState>,
+    val progress: StateFlow<Map<String, DownloadProgress>>,
+) {
+    fun download(tracks: List<Track>) = core.download(tracks)
+
+    fun remove(ids: List<String>) = core.remove(ids)
+
+    fun cancel(ids: List<String>) = core.cancel(ids)
+
+    fun removeAll() = core.removeAll()
+
+    fun retryFailed() = core.retryFailed()
+
+    fun localPath(id: String): String? = core.localPath(id)
+
+    fun summary(ids: List<String>): DownloadSummary = core.summary(ids)
+
+    fun setQuality(q: StreamQuality?) = core.setQuality(q)
+
+    fun setDownloadLiked(on: Boolean) = core.setDownloadLiked(on)
+}
+
+private val byIdCache = IdentityCache<List<DownloadItem>, Map<String, DownloadItem>> { l -> l.associateBy { it.track.id } }
+
+val DownloadsState.byId: Map<String, DownloadItem> get() = byIdCache(items)
+
+val DownloadItem.done: Boolean get() = state == DownloadState.COMPLETED
+val DownloadItem.active: Boolean get() = state == DownloadState.QUEUED || state == DownloadState.DOWNLOADING
+
+fun DownloadsState.summaryOf(tracks: List<Track>): DownloadSummary {
+    var completed = 0
+    var pending = 0
+    var failed = 0
+    tracks.forEach {
+        when (byId[it.id]?.state) {
+            DownloadState.COMPLETED -> completed++
+            DownloadState.QUEUED, DownloadState.DOWNLOADING -> pending++
+            DownloadState.FAILED -> failed++
+            null -> {}
+        }
+    }
+    return DownloadSummary(tracks.size, completed, pending, failed)
+}
+
+fun DownloadsState.offlineAlbum(id: String): AlbumPage? {
+    val tracks = items.filter { it.done && it.track.albumId == id }.map { it.track }
+        .sortedWith(compareBy({ it.discNumber ?: 1 }, { it.trackNumber ?: 0 }))
+    val first = tracks.firstOrNull() ?: return null
+    return AlbumPage(Album(id = id, title = first.albumTitle ?: "Album", artists = first.artists, artwork = first.artwork), tracks, null)
+}
+
+fun formatBytes(bytes: Long): String = when {
+    bytes >= 1L shl 30 -> "%.1f GB".format(bytes / (1L shl 30).toDouble())
+    bytes >= 1L shl 20 -> "%.0f MB".format(bytes / (1L shl 20).toDouble())
+    bytes >= 1L shl 10 -> "%.0f KB".format(bytes / (1L shl 10).toDouble())
+    else -> "$bytes B"
+}

@@ -1,0 +1,76 @@
+name: Monochrome
+options:
+  bundleIdPrefix: st.monochrome
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    OTHER_SWIFT_FLAGS: "$(inherited) -file-prefix-map $(HOME)=/h"
+    OTHER_CFLAGS: "$(inherited) -ffile-prefix-map=$(HOME)=/h"
+packages:
+  MonochromeCore:
+    path: ../core/apple
+targets:
+  Monochrome:
+    type: application
+    platform: iOS
+    sources:
+      - path: Monochrome
+    dependencies:
+      - package: MonochromeCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: st.monochrome.ios
+        PRODUCT_NAME: Monochrome
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ENABLE_PREVIEWS: YES
+        GENERATE_INFOPLIST_FILE: NO
+        MTL_FAST_MATH: YES
+    info:
+      path: Monochrome/Info.plist
+      properties:
+        CFBundleDisplayName: Monochrome
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UIBackgroundModes: [audio]
+        UIUserInterfaceStyle: Dark
+        UIStatusBarStyle: UIStatusBarStyleLightContent
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        ITSAppUsesNonExemptEncryption: false
+        CFBundleURLTypes:
+          - CFBundleURLName: st.monochrome.auth
+            CFBundleURLSchemes: [monochrome]
+  MonochromeUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: MonochromeUITests
+    dependencies:
+      - target: Monochrome
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: st.monochrome.ios.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Monochrome
+schemes:
+  Monochrome:
+    build:
+      targets:
+        Monochrome: all
+        MonochromeUITests: [test]
+    test:
+      targets:
+        - MonochromeUITests

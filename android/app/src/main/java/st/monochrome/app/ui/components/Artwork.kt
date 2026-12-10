@@ -1,0 +1,58 @@
+package st.monochrome.app.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import coil3.compose.SubcomposeAsyncImage
+import st.monochrome.app.ui.theme.Mono
+
+@Composable
+fun Artwork(
+    url: String?,
+    modifier: Modifier = Modifier,
+    radius: Dp = 6.dp,
+    circle: Boolean = false,
+) {
+    val shape: Shape = if (circle) CircleShape else RoundedCornerShape(radius)
+    Box(modifier.clip(shape).background(Mono.Raised), contentAlignment = Alignment.Center) {
+        if (url == null) {
+            Placeholder(circle)
+        } else {
+            SubcomposeAsyncImage(
+                model = url,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+                loading = { Box(Modifier.fillMaxSize().background(Mono.Raised)) },
+                error = { Placeholder(circle) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun Placeholder(circle: Boolean) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Icon(
+            if (circle) Icons.Rounded.Person else Icons.Rounded.MusicNote,
+            null,
+            tint = Mono.Faint,
+            modifier = Modifier.fillMaxWidth(0.4f),
+        )
+    }
+}

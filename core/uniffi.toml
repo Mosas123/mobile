@@ -1,0 +1,13 @@
+[bindings.kotlin]
+package_name = "st.monochrome.core"
+cdylib_name = "mono_core"
+generate_immutable_records = true
+
+[bindings.kotlin.rename]
+Library = "LibraryStore"
+
+[bindings.swift]
+module_name = "MonochromeCore"
+ffi_module_name = "MonoCoreFFI"
+ffi_module_filename = "MonoCoreFFI"
+generate_module_map = true

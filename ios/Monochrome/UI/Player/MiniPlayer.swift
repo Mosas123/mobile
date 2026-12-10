@@ -1,0 +1,101 @@
+import SwiftUI
+
+struct MiniPlayer: View {
+    @Environment(PlayerEngine.self) private var player
+    @Environment(Router.self) private var router
+    @Environment(\.accent) private var accent
+    @State private var drag: CGSize = .zero
+
+    var body: some View {
+        if let track = player.currentTrack {
+            ZStack(alignment: .bottom) {
+                HStack(spacing: 0) {
+                    Artwork(url: track.artwork, radius: 5, pixels: 160)
+                        .frame(width: 44, height: 44)
+                        .padding(.trailing, 12)
+                    ZStack(alignment: .leading) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(track.title).mono(.titleSmall).foregroundStyle(Mono.text).lineLimit(1)
+                            Text(player.error ?? track.artistLine)
+                                .mono(.bodySmall)
+                                .foregroundStyle(player.error != nil ? Mono.error : Mono.text.opacity(0.7))
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .id(track.id)
+                        .transition(.asymmetric(
+                            insertion: .offset(x: 40).combined(with: .opacity),
+                            removal: .offset(x: -40).combined(with: .opacity)
+                        ))
+                    }
+                    .clipped()
+                    .animation(.spring(ratio: 0.9, stiffness: 400), value: track.id)
+                    Button { player.toggle() } label: {
+                        ZStack {
+                            Spinner(color: .white.opacity(0.5), lineWidth: 2)
+                                .frame(width: 36, height: 36)
+                                .opacity(player.buffering && player.playWhenReady ? 1 : 0)
+                            PlayPauseIcon(playing: player.playWhenReady, color: .white, size: 24)
+                        }
+                        .frame(width: 48, height: 48)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressStyle(scale: 0.86))
+                    Button { player.next() } label: {
+                        Image(systemName: "forward.fill")
+                            .font(.system(size: 22))
+                            .foregroundStyle(player.hasNext ? .white : Mono.faint)
+                            .frame(width: 48, height: 48)
+                    }
+                    .buttonStyle(PressStyle(scale: 0.86))
+                    .disabled(!player.hasNext)
+                }
+                .padding(.leading, 8)
+                .padding(.trailing, 4)
+                .frame(maxHeight: .infinity)
+                MiniProgress()
+                    .padding(.horizontal, 10)
+            }
+            .frame(height: 60)
+            .background(accent.darken(0.78), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(Rectangle())
+            .offset(x: drag.width * 0.25, y: min(0, drag.height) * 0.25)
+            .onTapGesture { expand() }
+            .gesture(
+                DragGesture(minimumDistance: 10)
+                    .onChanged { drag = $0.translation }
+                    .onEnded { v in
+                        let dx = v.translation.width, dy = v.translation.height
+                        if dy < -60 && abs(dy) > abs(dx) { expand() }
+                        else if dx < -120 { player.next() }
+                        else if dx > 120 { player.previous() }
+                        withAnimation(.spring(ratio: 0.8, stiffness: 500)) { drag = .zero }
+                    }
+            )
+            .padding(.horizontal, 8)
+        }
+    }
+
+    private func expand() {
+        withAnimation(.spring(ratio: 0.9, stiffness: 380)) { router.playerExpanded = true }
+    }
+}
+
+private struct MiniProgress: View {
+    @Environment(PlayerEngine.self) private var player
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+            let d = Double(max(player.durationMs, 1))
+            let f = player.durationMs > 0 ? min(max(player.positionMs() / d, 0), 1) : 0
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(.white.opacity(0.15))
+                    Rectangle().fill(.white).frame(width: g.size.width * f)
+                }
+            }
+            .frame(height: 2)
+        }
+    }
+}

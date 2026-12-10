@@ -1,0 +1,154 @@
+package st.monochrome.app.ui.components
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.AddCircleOutline
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.ArrowCircleDown
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DownloadForOffline
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.LibraryAdd
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
+import st.monochrome.app.data.Track
+import st.monochrome.app.data.artistLine
+import st.monochrome.app.data.byId
+import st.monochrome.app.data.likedIds
+import st.monochrome.app.ui.LocalMono
+import st.monochrome.app.ui.theme.Mono
+import st.monochrome.core.DownloadState
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TrackMenuSheet(track: Track, onDismiss: () -> Unit) {
+    val mono = LocalMono.current
+    val context = LocalContext.current
+    val library by mono.library.state.collectAsStateWithLifecycle()
+    val liked = track.id in library.likedIds
+    val downloads by mono.downloads.state.collectAsStateWithLifecycle()
+    val download = downloads.byId[track.id]
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    var loadingAlbum by remember { mutableStateOf(false) }
+
+    fun act(block: () -> Unit) {
+        block()
+        onDismiss()
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheet,
+        containerColor = Mono.Raised,
+        dragHandle = null,
+    ) {
+        Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp)) {
+            Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                Artwork(track.artwork, Modifier.size(52.dp), radius = 4.dp)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(track.artistLine, style = MaterialTheme.typography.bodyMedium, color = Mono.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            HorizontalDivider(color = Mono.Line)
+            Spacer(Modifier.height(6.dp))
+            MenuItem(if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (liked) "Remove from Liked Songs" else "Add to Liked Songs") {
+                act { mono.library.toggleLike(track) }
+            }
+            MenuItem(Icons.Rounded.AddCircleOutline, "Add to playlist…") {
+                act { mono.addToPlaylist(listOf(track)) }
+            }
+            val albumId = track.albumId
+            if (albumId != null) MenuItem(Icons.Rounded.LibraryAdd, if (loadingAlbum) "Loading album…" else "Add album to playlist…") {
+                if (!loadingAlbum) {
+                    loadingAlbum = true
+                    scope.launch {
+                        val page = runCatching { mono.container.catalog.album(albumId) }.getOrNull()
+                        loadingAlbum = false
+                        if (page == null || page.tracks.isEmpty()) mono.toast("Couldn't load album")
+                        else act { mono.addToPlaylist(page.tracks) }
+                    }
+                }
+            }
+            if (track.playable) when (download?.state) {
+                DownloadState.COMPLETED -> MenuItem(Icons.Rounded.DownloadForOffline, "Remove download") {
+                    act { mono.downloads.remove(listOf(track.id)); mono.toast("Download removed") }
+                }
+                DownloadState.QUEUED, DownloadState.DOWNLOADING -> MenuItem(Icons.Rounded.Close, "Cancel download") {
+                    act { mono.downloads.cancel(listOf(track.id)) }
+                }
+                DownloadState.FAILED -> MenuItem(Icons.Rounded.Refresh, "Retry download") {
+                    act { mono.download(listOf(track)) }
+                }
+                null -> MenuItem(Icons.Rounded.ArrowCircleDown, "Download") {
+                    act { mono.download(listOf(track)) }
+                }
+            }
+            MenuItem(Icons.AutoMirrored.Rounded.QueueMusic, "Play next") {
+                act { mono.player.playNext(track); mono.toast("Playing next") }
+            }
+            MenuItem(Icons.AutoMirrored.Rounded.PlaylistAdd, "Add to queue") {
+                act { mono.player.addToQueue(track); mono.toast("Added to queue") }
+            }
+            if (track.albumId != null) MenuItem(Icons.Rounded.Album, "Go to album") { act { mono.openAlbumOf(track) } }
+            if (track.artists.any { it.id.isNotEmpty() }) MenuItem(Icons.Rounded.Person, "Go to artist") { act { mono.openArtistOf(track) } }
+            MenuItem(Icons.Rounded.Share, "Share") {
+                act {
+                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(android.content.Intent.EXTRA_TEXT, "${track.title} — ${track.artistLine}\nhttps://monochrome.st/track/${track.id}")
+                    }
+                    context.startActivity(android.content.Intent.createChooser(send, null))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MenuItem(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = Mono.Muted, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(18.dp))
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+    }
+}

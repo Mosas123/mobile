@@ -1,0 +1,202 @@
+package st.monochrome.app.ui.artist
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import coil3.compose.AsyncImage
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import st.monochrome.app.data.ArtistPage
+import st.monochrome.app.data.CatalogApi
+import st.monochrome.app.data.artistIds
+import st.monochrome.app.ui.LocalMono
+import st.monochrome.app.ui.components.AlbumRow
+import st.monochrome.app.ui.components.DetailScaffold
+import st.monochrome.app.ui.components.Leading
+import st.monochrome.app.ui.components.Loadable
+import st.monochrome.app.ui.components.LoadingState
+import st.monochrome.app.ui.components.MessageState
+import st.monochrome.app.ui.components.PillButton
+import st.monochrome.app.ui.components.SectionHeader
+import st.monochrome.app.ui.components.TrackRow
+import st.monochrome.app.ui.theme.LocalAccent
+import st.monochrome.app.ui.theme.Mono
+import st.monochrome.app.ui.theme.rememberAccent
+
+class ArtistViewModel(private val api: CatalogApi, private val id: String) : ViewModel() {
+    private val _state = MutableStateFlow<Loadable<ArtistPage>>(Loadable.Loading)
+    val state = _state.asStateFlow()
+
+    init { load() }
+
+    fun load() {
+        _state.value = Loadable.Loading
+        viewModelScope.launch {
+            _state.value = runCatching { Loadable.Ready(api.artist(id)) }.getOrElse { Loadable.Failed("Couldn't load this artist") }
+        }
+    }
+}
+
+@Composable
+fun ArtistScreen(id: String, contentPadding: PaddingValues) {
+    val mono = LocalMono.current
+    val vm: ArtistViewModel = viewModel(key = "artist-$id") { ArtistViewModel(mono.container.catalog, id) }
+    val state by vm.state.collectAsStateWithLifecycle()
+    when (val s = state) {
+        Loadable.Loading -> LoadingState()
+        is Loadable.Failed -> Box(Modifier.fillMaxSize().statusBarsPadding(), contentAlignment = Alignment.Center) {
+            MessageState(s.message, "Check your connection and try again.", action = "Retry", onAction = vm::load)
+        }
+        is Loadable.Ready -> ArtistContent(s.value, contentPadding)
+    }
+}
+
+@Composable
+private fun ArtistContent(page: ArtistPage, contentPadding: PaddingValues) {
+    val mono = LocalMono.current
+    val artist = page.artist
+    val hero = page.banner ?: artist.avatar
+    val accent by rememberAccent(artist.avatar ?: hero)
+    val lib by mono.library.state.collectAsStateWithLifecycle()
+    val player by mono.player.state.collectAsStateWithLifecycle()
+    val following = artist.id in lib.artistIds
+    val listState = rememberLazyListState()
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val playingHere = page.topTracks.any { it.id == player.current?.id }
+
+    LaunchedEffect(artist.id) {
+        mono.library.recordRecent("artist", artist.id, artist.name, "Artist", artist.avatar)
+    }
+
+    CompositionLocalProvider(LocalAccent provides accent) {
+        DetailScaffold(artist.name, listState, accent, threshold = 520) {
+            LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
+                item {
+                    Box(Modifier.fillMaxWidth().height(380.dp).clipToBounds()) {
+                        AsyncImage(
+                            model = hero,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize().graphicsLayer {
+                                val offset = if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset else 0
+                                translationY = offset * 0.45f
+                            },
+                        )
+                        Box(
+                            Modifier.fillMaxSize().background(
+                                Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.25f), 0.55f to Color.Transparent, 1f to Color.Black),
+                            ),
+                        )
+                        Text(
+                            artist.name,
+                            style = MaterialTheme.typography.displayMedium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp, vertical = 12.dp),
+                        )
+                    }
+                }
+                item {
+                    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        PillButton(
+                            if (following) "Following" else "Follow",
+                            icon = if (following) Icons.Rounded.Check else null,
+                        ) { mono.library.toggleArtist(artist) }
+                        Spacer(Modifier.weight(1f))
+                        if (page.topTracks.isNotEmpty()) {
+                            IconButton(onClick = { mono.player.play(page.topTracks, shuffle = true, from = page.artist.name) }) {
+                                Icon(Icons.Rounded.Shuffle, "Shuffle", tint = Mono.Muted, modifier = Modifier.size(26.dp))
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Box(
+                                Modifier.size(56.dp).clip(CircleShape).background(accent).clickable {
+                                    if (playingHere) mono.player.toggle() else mono.player.play(page.topTracks, from = page.artist.name)
+                                },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    if (playingHere && player.playWhenReady) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    "Play",
+                                    tint = Color.Black,
+                                    modifier = Modifier.size(30.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+                if (page.topTracks.isNotEmpty()) {
+                    item { SectionHeader("Popular") }
+                    val shown = if (expanded) page.topTracks.take(10) else page.topTracks.take(5)
+                    itemsIndexed(shown, key = { _, t -> "top" + t.id }) { i, t ->
+                        TrackRow(t, onClick = { mono.player.play(page.topTracks, i, from = page.artist.name) }, leading = Leading.Index, index = i)
+                    }
+                    if (page.topTracks.size > 5) item {
+                        TextButton(onClick = { expanded = !expanded }, modifier = Modifier.padding(start = 8.dp)) {
+                            Text(if (expanded) "Show less" else "Show more", color = Mono.Muted, style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+                if (page.albums.isNotEmpty()) {
+                    item { SectionHeader("Albums") }
+                    item { AlbumRow(page.albums, { mono.open(it) }, showArtist = false) }
+                }
+                if (page.singles.isNotEmpty()) {
+                    item { SectionHeader("Singles & EPs") }
+                    item { AlbumRow(page.singles, { mono.open(it) }, showArtist = false) }
+                }
+                if (page.compilations.isNotEmpty()) {
+                    item { SectionHeader("Compilations") }
+                    item { AlbumRow(page.compilations, { mono.open(it) }, showArtist = false) }
+                }
+                item { Spacer(Modifier.height(24.dp)) }
+            }
+        }
+    }
+}

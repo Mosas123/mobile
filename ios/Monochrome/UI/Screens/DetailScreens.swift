@@ -1,0 +1,715 @@
+import SwiftUI
+
+enum Loadable<T: Sendable>: Sendable {
+    case loading
+    case failed(String)
+    case ready(T)
+}
+
+struct ExtractedAccent: ViewModifier {
+    let url: String?
+    @Binding var accent: Color
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.accent, accent)
+            .task(id: url) {
+                if let hit = AccentExtractor.cached(url) { accent = hit; return }
+                let c = await AccentExtractor.accent(for: url)
+                withAnimation(.easeOut(duration: 0.4)) { accent = c }
+            }
+    }
+}
+
+struct SoftCover: View {
+    let url: String?
+    @State private var image: UIImage?
+
+    var body: some View {
+        Color.clear
+            .overlay {
+                if let image {
+                    Image(uiImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fill)
+                        .transition(.opacity)
+                }
+            }
+            .clipped()
+            .task(id: url) {
+                guard let url else { return }
+                let img = await ImagePipeline.shared.image(url, pixels: 12)
+                withAnimation(.easeOut(duration: 0.3)) { image = img }
+            }
+    }
+}
+
+struct DetailActions: View {
+    let tracks: [Track]
+    let from: String
+    var leading: AnyView = AnyView(EmptyView())
+    @Environment(PlayerEngine.self) private var player
+    @Environment(\.accent) private var accent
+    var tint: Color?
+
+    var body: some View {
+        let here = tracks.contains { $0.id == player.currentTrack?.id }
+        HStack(spacing: 0) {
+            leading
+            Spacer()
+            if !tracks.isEmpty {
+                IconButton(icon: "shuffle", size: 22, color: Mono.muted, frame: 48) {
+                    player.play(tracks, shuffle: true, from: from)
+                }
+                .padding(.trailing, 8)
+                PlayCircle(playing: here && player.playWhenReady, color: tint ?? accent) {
+                    if here { player.toggle() } else { player.play(tracks, from: from) }
+                }
+            }
+        }
+    }
+}
+
+@MainActor private func failure(_ title: String, retry: @escaping @MainActor () -> Void) -> some View {
+    Pending { MessageState(icon: "wifi.exclamationmark", title: title, message: "Check your connection and try again.", action: "Retry", onAction: retry) }
+}
+
+private struct Pending<Content: View>: View {
+    @ViewBuilder let content: Content
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .topLeading) {
+                IconButton(icon: "chevron.left", size: 18, frame: 44) { dismiss() }
+                    .padding(.leading, 4)
+            }
+    }
+}
+
+struct AlbumScreen: View {
+    let id: String
+    @Environment(AppModel.self) private var model
+    @State private var state: Loadable<AlbumPage> = .loading
+    @State private var attempt = 0
+
+    var body: some View {
+        Group {
+            switch state {
+            case .loading: Pending { LoadingState() }
+            case .failed(let m): failure(m) { attempt += 1 }
+            case .ready(let page): AlbumContent(page: page)
+            }
+        }
+        .background(Mono.black)
+        .hideNavBar()
+        .task(id: attempt) {
+            if case .ready = state { return }
+            state = .loading
+            do { state = .ready(try await model.data.album(id)) } catch { state = .failed("Couldn't load this album") }
+        }
+    }
+}
+
+private struct AlbumContent: View {
+    let page: AlbumPage
+    @Environment(LibraryStore.self) private var library
+    @Environment(PlayerEngine.self) private var player
+    @Environment(Router.self) private var router
+    @Environment(\.topInset) private var top
+    @State private var accent: Color
+
+    init(page: AlbumPage) {
+        self.page = page
+        _accent = State(initialValue: AccentExtractor.cached(page.album.artwork) ?? Mono.defaultAccent)
+    }
+
+    var body: some View {
+        let album = page.album
+        let saved = library.isSaved(album: album.id)
+        let multiDisc = Set(page.tracks.compactMap(\.discNumber)).count > 1
+        DetailScaffold(title: album.title, tint: accent, threshold: 520) {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                AlbumHeader(page: page, accent: accent)
+                DetailActions(tracks: page.tracks, from: album.title, leading: AnyView(HStack(spacing: 0) {
+                    Button {
+                        library.toggleAlbum(album)
+                        router.showToast(saved ? "Removed from Library" : "Saved to Library")
+                    } label: {
+                        Image(systemName: saved ? "checkmark.circle.fill" : "plus.circle")
+                            .font(.system(size: 26))
+                            .foregroundStyle(saved ? accent : Mono.muted)
+                            .contentTransition(.symbolEffect(.replace))
+                            .frame(width: 48, height: 48)
+                    }
+                    .buttonStyle(PressStyle(scale: 0.85))
+                    .accessibilityLabel(saved ? "Remove album from Library" : "Save album to Library")
+                    DownloadButton(tracks: page.tracks, size: 26, tint: accent)
+                }))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                ForEach(Array(page.tracks.enumerated()), id: \.element.id) { i, t in
+                    if multiDisc, i == 0 || page.tracks[i - 1].discNumber != t.discNumber {
+                        Text("Disc \(t.discNumber ?? 1)").mono(.labelMedium).foregroundStyle(Mono.muted)
+                            .padding(.leading, 20).padding(.top, i == 0 ? 4 : 20).padding(.bottom, 6)
+                    }
+                    let same = t.artistLine == album.artistLine
+                    TrackRow(track: t, lead: .number(t.trackNumber ?? i + 1), showArtist: !same, showDuration: same) {
+                        player.play(page.tracks, start: i, from: album.title)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    if let d = album.releaseDate.flatMap(prettyDate) {
+                        Text(d).mono(.bodyMedium).foregroundStyle(Mono.muted)
+                    }
+                    if let c = page.copyright {
+                        Text(c).mono(.bodySmall).foregroundStyle(Mono.faint)
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 24)
+            }
+        }
+        .modifier(ExtractedAccent(url: album.artwork, accent: $accent))
+        .onAppear { library.recordRecent(.album, id: album.id, title: album.title, subtitle: album.artistLine, artwork: album.artwork) }
+    }
+}
+
+private func prettyDate(_ s: String) -> String? {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.dateFormat = "yyyy-MM-dd"
+    guard let d = f.date(from: String(s.prefix(10))) else { return nil }
+    return d.formatted(.dateTime.day().month(.wide).year())
+}
+
+private struct AlbumHeader: View {
+    let page: AlbumPage
+    let accent: Color
+    @Environment(\.topInset) private var top
+    @Environment(Router.self) private var router
+
+    var body: some View {
+        let album = page.album
+        VStack(spacing: 0) {
+            GeometryReader { g in
+                let side = g.size.width * 0.68
+                Artwork(url: album.artwork, radius: 8, pixels: 900)
+                    .frame(width: side, height: side)
+                    .shadow(color: accent.opacity(0.45), radius: 24, y: 8)
+                    .frame(maxWidth: .infinity)
+            }
+            .aspectRatio(1 / 0.68, contentMode: .fit)
+            .padding(.bottom, 24)
+            Text(album.title).mono(.headlineMedium).foregroundStyle(Mono.text).multilineTextAlignment(.center).lineLimit(3)
+            HStack(spacing: 0) {
+                ForEach(Array(album.artists.enumerated()), id: \.offset) { i, a in
+                    Button { if !a.id.isEmpty { router.open(.artist(a.id)) } } label: {
+                        Text(a.name + (i < album.artists.count - 1 ? ", " : "")).mono(.titleMedium).foregroundStyle(accent)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.top, 6)
+            Text([album.typeLabel, album.year, plural(page.tracks.count, "song"), page.totalDurationMs > 0 ? formatMinutes(page.totalDurationMs) : nil].compactMap { $0 }.joined(separator: " · "))
+                .mono(.bodyMedium).foregroundStyle(Mono.muted).padding(.top, 4)
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, top + 64)
+        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity)
+        .background {
+            ZStack {
+                SoftCover(url: album.artwork).opacity(0.9)
+                LinearGradient(colors: [accent.opacity(0.55), .black.opacity(0.7), .black], startPoint: .top, endPoint: .bottom)
+            }
+        }
+    }
+}
+
+struct ArtistScreen: View {
+    let id: String
+    @Environment(AppModel.self) private var model
+    @State private var state: Loadable<ArtistPage> = .loading
+    @State private var attempt = 0
+
+    var body: some View {
+        Group {
+            switch state {
+            case .loading: Pending { LoadingState() }
+            case .failed(let m): failure(m) { attempt += 1 }
+            case .ready(let page): ArtistContent(page: page)
+            }
+        }
+        .background(Mono.black)
+        .hideNavBar()
+        .task(id: attempt) {
+            if case .ready = state { return }
+            state = .loading
+            do { state = .ready(try await model.data.artist(id)) } catch { state = .failed("Couldn't load this artist") }
+        }
+    }
+}
+
+private struct ArtistContent: View {
+    let page: ArtistPage
+    @Environment(LibraryStore.self) private var library
+    @Environment(PlayerEngine.self) private var player
+    @State private var accent: Color
+    @State private var expanded = false
+
+    init(page: ArtistPage) {
+        self.page = page
+        _accent = State(initialValue: AccentExtractor.cached(page.artist.avatar ?? page.banner) ?? Mono.defaultAccent)
+    }
+
+    var body: some View {
+        let artist = page.artist
+        let following = library.isFollowing(artist.id)
+        DetailScaffold(title: artist.name, tint: accent, threshold: 320) {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ParallaxHero(url: page.banner ?? artist.avatar, name: artist.name)
+                DetailActions(tracks: page.topTracks, from: artist.name, leading: AnyView(
+                    PillButton(title: following ? "Following" : "Follow", icon: following ? "checkmark" : nil) { library.toggleArtist(artist) }
+                ))
+                .padding(.leading, 20)
+                .padding(.trailing, 16)
+                .padding(.top, 4)
+                if !page.topTracks.isEmpty {
+                    SectionHeader(title: "Popular")
+                    let shown = Array(page.topTracks.prefix(expanded ? 10 : 5))
+                    ForEach(Array(shown.enumerated()), id: \.element.id) { i, t in
+                        TrackRow(track: t, lead: .number(i + 1)) { player.play(page.topTracks, start: i, from: artist.name) }
+                    }
+                    if page.topTracks.count > 5 {
+                        Button(expanded ? "Show less" : "Show more") {
+                            withAnimation(.spring(ratio: 0.9, stiffness: 400)) { expanded.toggle() }
+                        }
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Mono.muted)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 10)
+                    }
+                }
+                AlbumSection(title: "Albums", albums: page.albums)
+                AlbumSection(title: "Singles & EPs", albums: page.singles)
+                AlbumSection(title: "Compilations", albums: page.compilations)
+                Color.clear.frame(height: 24)
+            }
+        }
+        .modifier(ExtractedAccent(url: artist.avatar ?? page.banner, accent: $accent))
+        .onAppear { library.recordRecent(.artist, id: artist.id, title: artist.name, subtitle: "Artist", artwork: artist.avatar) }
+    }
+}
+
+private struct AlbumSection: View {
+    let title: String
+    let albums: [Album]
+
+    var body: some View {
+        if !albums.isEmpty {
+            SectionHeader(title: title)
+            HScroller {
+                ForEach(albums) { AlbumCard(album: $0, showArtist: false, width: 150) }
+            }
+        }
+    }
+}
+
+private struct ParallaxHero: View {
+    let url: String?
+    let name: String
+    private let height: CGFloat = 380
+
+    var body: some View {
+        GeometryReader { g in
+            let minY = g.frame(in: .named("detail")).minY
+            let pull = max(minY, 0)
+            let scrolled = max(-minY, 0)
+            Artwork(url: url, radius: 0, pixels: 1200)
+                .frame(width: g.size.width, height: height + pull)
+                .offset(y: scrolled * 0.45 - pull)
+                .frame(width: g.size.width, height: height, alignment: .top)
+                .clipped()
+                .overlay {
+                    LinearGradient(stops: [.init(color: .black.opacity(0.25), location: 0), .init(color: .clear, location: 0.55), .init(color: .black, location: 1)], startPoint: .top, endPoint: .bottom)
+                }
+                .overlay(alignment: .bottomLeading) {
+                    Text(name).mono(.displayMedium).foregroundStyle(Mono.text).lineLimit(2)
+                        .padding(.horizontal, 20).padding(.vertical, 12)
+                }
+        }
+        .frame(height: height)
+        .zIndex(1)
+    }
+}
+
+struct CollectionScreen: View {
+    let kind: CollectionKind
+    @Environment(LibraryStore.self) private var library
+    @Environment(PlayerEngine.self) private var player
+    @Environment(\.topInset) private var top
+
+    var body: some View {
+        let liked = kind == .liked
+        let title = liked ? "Liked Songs" : "Recently played"
+        let tracks = liked ? library.state.liked.map(\.value) : library.state.history.map(\.value)
+        let tint = liked ? Color(white: 0.54) : Color(white: 0.29)
+        DetailScaffold(title: title, tint: tint, threshold: 200) {
+            CollectionBody(title: title, tracks: tracks, tint: tint, liked: liked)
+        }
+    }
+}
+
+private struct CollectionBody: View {
+    let title: String
+    let tracks: [Track]
+    let tint: Color
+    let liked: Bool
+    @Environment(LibraryStore.self) private var library
+    @Environment(PlayerEngine.self) private var player
+    @Environment(\.topInset) private var top
+
+    var body: some View {
+        LazyVStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title).mono(.displayMedium).foregroundStyle(Mono.text)
+                Text(plural(tracks.count, "song")).mono(.bodyMedium).foregroundStyle(Mono.muted)
+                if !tracks.isEmpty {
+                    DetailActions(tracks: tracks, from: title, leading: AnyView(Group {
+                        if !liked {
+                            Button("Clear") { library.clearHistory() }.foregroundStyle(Mono.muted).font(.system(size: 15, weight: .medium))
+                        }
+                    }), tint: Mono.text)
+                    .padding(.top, 6)
+                }
+            }
+            .padding(.leading, 20)
+            .padding(.trailing, 16)
+            .padding(.top, top + 72)
+            .padding(.bottom, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(LinearGradient(colors: [tint.opacity(0.45), .black], startPoint: .top, endPoint: .bottom))
+            if tracks.isEmpty {
+                if liked {
+                    MessageState(icon: "heart", title: "Songs you like will appear here", message: "Tap the heart in the player to save a song.")
+                } else {
+                    MessageState(icon: "clock.arrow.circlepath", title: "Nothing played yet", message: "Your listening history stays on this device.")
+                }
+            }
+            ForEach(Array(tracks.enumerated()), id: \.offset) { i, t in
+                TrackRow(track: t) { player.play(tracks, start: i, from: title) }
+            }
+            Color.clear.frame(height: 16)
+        }
+    }
+}
+
+private struct KeyedTrack: Identifiable, Equatable {
+    let id: String
+    let item: SavedTrack
+}
+
+private func keyed(_ tracks: [SavedTrack]) -> [KeyedTrack] {
+    var seen: [String: Int] = [:]
+    return tracks.map { s in
+        seen[s.track.id, default: 0] += 1
+        return KeyedTrack(id: "t:\(s.track.id)#\(seen[s.track.id]!)", item: s)
+    }
+}
+
+struct PlaylistScreen: View {
+    let id: String
+    @Environment(AppModel.self) private var model
+    @Environment(LibraryStore.self) private var library
+    @Environment(Router.self) private var router
+    @State private var remote: Loadable<UserPlaylist?> = .loading
+    @State private var attempt = 0
+
+    var body: some View {
+        Group {
+            if let own = library.playlist(id) {
+                PlaylistContent(playlist: own, editable: true)
+            } else {
+                switch remote {
+                case .loading: Pending { LoadingState() }
+                case .failed(let m):
+                    Pending { MessageState(icon: "wifi.exclamationmark", title: "Couldn't load playlist", message: m, action: "Retry") { attempt += 1 } }
+                case .ready(nil):
+                    Pending { MessageState(icon: "music.note.list", title: "Playlist not found", message: "It may be private or deleted.", action: "Go back") { router.back() } }
+                case .ready(let p?): PlaylistContent(playlist: p, editable: false)
+                }
+            }
+        }
+        .background(Mono.black)
+        .hideNavBar()
+        .task(id: attempt) {
+            guard library.playlist(id) == nil else { return }
+            remote = .loading
+            do { remote = .ready(try await model.data.publicPlaylist(id)) } catch MonoError.notFound {
+                remote = .ready(nil)
+            } catch {
+                remote = .failed("Check your connection and try again.")
+            }
+        }
+    }
+}
+
+private enum Ask: Identifiable {
+    case edit, delete, share, login
+    var id: Self { self }
+}
+
+private struct PlaylistContent: View {
+    let playlist: UserPlaylist
+    let editable: Bool
+    @Environment(LibraryStore.self) private var library
+    @Environment(PlayerEngine.self) private var player
+    @Environment(Router.self) private var router
+    @Environment(AccountStore.self) private var account
+    @Environment(\.topInset) private var top
+    @State private var accent: Color
+    @State private var reorder = false
+    @State private var ask: Ask?
+    @State private var order: [KeyedTrack] = []
+    @State private var dragging: String?
+    @State private var dragOffset: CGFloat = 0
+    @State private var moved = 0
+    @State private var sharing = false
+    private let rowHeight: CGFloat = 56
+
+    init(playlist: UserPlaylist, editable: Bool) {
+        self.playlist = playlist
+        self.editable = editable
+        _accent = State(initialValue: AccentExtractor.cached(playlist.cover ?? playlist.images.first) ?? Mono.defaultAccent)
+    }
+
+    var body: some View {
+        let tracks = playlist.tracks.map(\.track)
+        DetailScaffold(title: playlist.name, tint: accent, threshold: 420) {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                header(tracks)
+                if tracks.isEmpty {
+                    MessageState(icon: "music.note.list", title: "This playlist is empty", message: editable ? "Long-press any song and choose Add to playlist." : nil)
+                }
+                if reorder && editable {
+                    ForEach(order) { r in
+                        EditRow(item: r.item, onRemove: {
+                            withAnimation(.spring(ratio: 0.9, stiffness: 500)) { order.removeAll { $0.id == r.id } }
+                            commit()
+                        }, handle: handle(r.id))
+                        .frame(height: rowHeight)
+                        .background(dragging == r.id ? Mono.elevated : .clear)
+                        .offset(y: dragging == r.id ? dragOffset : 0)
+                        .zIndex(dragging == r.id ? 1 : 0)
+                    }
+                } else {
+                    ForEach(Array(keyed(playlist.tracks).enumerated()), id: \.element.id) { i, r in
+                        TrackRow(track: r.item.track) { player.play(tracks, start: i, from: playlist.name) }
+                    }
+                }
+                Color.clear.frame(height: 16)
+            }
+        }
+        .modifier(ExtractedAccent(url: playlist.cover ?? playlist.images.first, accent: $accent))
+        .onAppear {
+            order = keyed(playlist.tracks)
+            library.recordRecent(.playlist, id: playlist.id, title: playlist.name, subtitle: "Playlist", artwork: playlist.cover ?? playlist.images.first)
+        }
+        .onChange(of: playlist.tracks) { _, t in if dragging == nil { order = keyed(t) } }
+        .sheet(isPresented: Binding(get: { ask == .edit }, set: { if !$0 { ask = nil } })) {
+            PlaylistEditor(initial: playlist) { name, description, cover, isPublic in
+                library.updatePlaylist(playlist.id, name: name, description: description, cover: cover, isPublic: isPublic)
+                ask = nil
+            }
+        }
+        .alert(alertTitle, isPresented: Binding(get: { ask != nil && ask != .edit }, set: { if !$0 { ask = nil } }), presenting: ask) { a in
+            Button("Cancel", role: .cancel) {}
+            switch a {
+            case .delete:
+                Button("Delete", role: .destructive) {
+                    library.deletePlaylist(playlist.id)
+                    router.showToast("Playlist deleted")
+                    router.back()
+                }
+            case .share:
+                Button("Make public") {
+                    library.setPublic(playlist.id, true)
+                    sharing = true
+                }
+            case .login:
+                Button("Sign in") { router.open(.login) }
+            case .edit: EmptyView()
+            }
+        } message: { a in
+            switch a {
+            case .delete: Text("\"\(playlist.name)\" will be removed from all your devices.")
+            case .share: Text("Only public playlists can be opened from a link. Anyone with the link will be able to view it.")
+            case .login: Text("Playlists are shared from your Monochrome account. Sign in so the link works for others.")
+            case .edit: EmptyView()
+            }
+        }
+        .sheet(isPresented: $sharing) {
+            ShareSheet(items: ["\(playlist.name)\nhttps://monochrome.st/userplaylist/\(playlist.id)"])
+                .presentationDetents([.medium, .large])
+        }
+    }
+
+    private var alertTitle: String {
+        switch ask {
+        case .delete: "Delete playlist?"
+        case .share: "Make playlist public?"
+        case .login: "Sign in to share"
+        default: ""
+        }
+    }
+
+    @ViewBuilder private func header(_ tracks: [Track]) -> some View {
+        let pinned = library.isPinned(playlist.id)
+        VStack(alignment: .leading, spacing: 0) {
+            PlaylistCover(playlist: playlist, radius: 6)
+                .frame(width: 200, height: 200)
+                .shadow(color: .black.opacity(0.4), radius: 16, y: 6)
+                .frame(maxWidth: .infinity)
+                .padding(.bottom, 20)
+            Text(playlist.name).mono(.headlineLarge).foregroundStyle(Mono.text)
+            if let d = playlist.description, !d.trimmingCharacters(in: .whitespaces).isEmpty {
+                Text(d).mono(.bodyMedium).foregroundStyle(Mono.muted).padding(.top, 6)
+            }
+            HStack(spacing: 5) {
+                if editable {
+                    Image(systemName: playlist.isPublic ? "globe" : "lock.fill").font(.system(size: 12)).foregroundStyle(Mono.muted)
+                }
+                Text([editable ? (playlist.isPublic ? "Public" : "Private") : nil, plural(tracks.count, "song"), playlist.durationMs > 0 ? formatMinutes(playlist.durationMs) : nil].compactMap { $0 }.joined(separator: " · "))
+                    .mono(.bodyMedium).foregroundStyle(Mono.muted)
+            }
+            .padding(.top, 8)
+            HStack(spacing: 0) {
+                if editable {
+                    IconButton(icon: pinned ? "pin.fill" : "pin", size: 19, color: pinned ? Mono.text : Mono.muted) { library.togglePin(playlist.id) }
+                    IconButton(icon: "pencil", size: 19, color: Mono.muted) { ask = .edit }
+                    if tracks.count > 1 {
+                        IconButton(icon: "arrow.up.arrow.down", size: 19, color: reorder ? Mono.text : Mono.muted) {
+                            order = keyed(playlist.tracks)
+                            withAnimation(.spring(ratio: 0.9, stiffness: 400)) { reorder.toggle() }
+                        }
+                    }
+                    IconButton(icon: "square.and.arrow.up", size: 19, color: Mono.muted) {
+                        if account.user == nil { ask = .login } else if !playlist.isPublic { ask = .share } else { sharing = true }
+                    }
+                    IconButton(icon: "trash", size: 19, color: Mono.muted) { ask = .delete }
+                    DownloadButton(tracks: tracks, size: 21, frame: 44, tint: accent)
+                } else {
+                    let saved = library.isSaved(ref: playlist.id)
+                    Button {
+                        library.setSaved(ItemRef(kind: .playlist, id: playlist.id, title: playlist.name, subtitle: plural(tracks.count, "song"), artwork: playlist.cover ?? playlist.images.first, count: tracks.count), saved: !saved)
+                        router.showToast(saved ? "Removed from Library" : "Saved to Library")
+                    } label: {
+                        Image(systemName: saved ? "checkmark.circle.fill" : "plus.circle")
+                            .font(.system(size: 22))
+                            .foregroundStyle(saved ? accent : Mono.muted)
+                            .contentTransition(.symbolEffect(.replace))
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(PressStyle(scale: 0.85))
+                    .accessibilityLabel(saved ? "Remove from Library" : "Save to Library")
+                    DownloadButton(tracks: tracks, size: 21, frame: 44, tint: accent)
+                    IconButton(icon: "plus.square.on.square", size: 19, color: Mono.muted) {
+                        let copy = library.createPlaylist(name: playlist.name, tracks: tracks, description: playlist.description ?? "", cover: playlist.cover)
+                        router.showToast("Saved to your playlists")
+                        router.open(.playlist(copy.id))
+                    }
+                    IconButton(icon: "square.and.arrow.up", size: 19, color: Mono.muted) { sharing = true }
+                }
+                Spacer()
+                if reorder {
+                    Button("Done") { withAnimation(.spring(ratio: 0.9, stiffness: 400)) { reorder = false } }
+                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(Mono.text).padding(.horizontal, 12)
+                } else if !tracks.isEmpty {
+                    IconButton(icon: "shuffle", size: 22, color: Mono.muted, frame: 48) { player.play(tracks, shuffle: true, from: playlist.name) }
+                        .padding(.trailing, 8)
+                    PlayCircle(playing: false, color: Mono.text) { player.play(tracks, from: playlist.name) }
+                }
+            }
+            .padding(.top, 8)
+            .padding(.leading, -12)
+        }
+        .padding(.leading, 20)
+        .padding(.trailing, 16)
+        .padding(.top, top + 64)
+        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(LinearGradient(colors: [accent.opacity(0.45), .black], startPoint: .top, endPoint: .bottom))
+    }
+
+    private func handle(_ key: String) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named("detail"))
+            .onChanged { v in
+                if dragging == nil {
+                    dragging = key
+                    moved = 0
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                }
+                guard var i = order.firstIndex(where: { $0.id == key }) else { return }
+                var off = v.translation.height - CGFloat(moved) * rowHeight
+                var swaps: [(Int, Int)] = []
+                while off > rowHeight / 2, i < order.count - 1 { swaps.append((i, i + 1)); i += 1; moved += 1; off -= rowHeight }
+                while off < -rowHeight / 2, i > 0 { swaps.append((i, i - 1)); i -= 1; moved -= 1; off += rowHeight }
+                if swaps.isEmpty {
+                    dragOffset = off
+                } else {
+                    UISelectionFeedbackGenerator().selectionChanged()
+                    withAnimation(.spring(ratio: 0.9, stiffness: 600)) {
+                        for (a, b) in swaps { order.swapAt(a, b) }
+                    }
+                    var t = Transaction()
+                    t.disablesAnimations = true
+                    withTransaction(t) { dragOffset = off }
+                }
+            }
+            .onEnded { _ in
+                withAnimation(.spring(ratio: 0.9, stiffness: 600)) { dragOffset = 0 }
+                dragging = nil
+                commit()
+            }
+    }
+
+    private func commit() {
+        library.setOrder(playlist.id, order.map(\.item))
+    }
+}
+
+private struct EditRow<G: Gesture>: View {
+    let item: SavedTrack
+    let onRemove: () -> Void
+    let handle: G
+
+    var body: some View {
+        let t = item.track
+        HStack(spacing: 0) {
+            IconButton(icon: "xmark", size: 16, color: Mono.muted, action: onRemove)
+            Artwork(url: t.artwork, radius: 4, pixels: 132).frame(width: 44, height: 44).padding(.trailing, 12)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(t.title).mono(.titleMedium).foregroundStyle(Mono.text).lineLimit(1)
+                Text(t.artistLine).mono(.bodyMedium).foregroundStyle(Mono.muted).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "line.3.horizontal")
+                .font(.system(size: 17))
+                .foregroundStyle(Mono.muted)
+                .frame(width: 48, height: 48)
+                .contentShape(Rectangle())
+                .gesture(handle)
+        }
+        .padding(.horizontal, 4)
+    }
+}
+
+struct ShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
+}

@@ -1,0 +1,71 @@
+package st.monochrome.app
+
+import android.app.Application
+import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import st.monochrome.app.playback.PlayerConnection
+import st.monochrome.app.ui.MonoRoot
+import st.monochrome.app.ui.theme.MonoTheme
+
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+    val container = (app as MonoApp).container
+    val player = PlayerConnection(app, container.library)
+    val openPlayer = MutableStateFlow(false)
+
+    override fun onCleared() = player.release()
+}
+
+class MainActivity : ComponentActivity() {
+    private val vm: MainViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+        )
+        handle(intent)
+        setContent {
+            MonoTheme {
+                MonoRoot(vm.container, vm.player, vm.openPlayer)
+            }
+        }
+        lifecycleScope.launch { vm.container.session.ensure(quiet = true) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handle(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        vm.container.sync.refreshIfStale()
+    }
+
+    private fun handle(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_PLAYER, false) == true) vm.openPlayer.value = true
+        val uri = intent?.data ?: return
+        intent.data = null
+        if (vm.container.account.handleCallback(uri)) return
+        if (uri.host == "monochrome.st" && uri.pathSegments.firstOrNull() == "userplaylist") {
+            uri.pathSegments.getOrNull(1)?.let { vm.container.openPlaylist.value = it }
+        }
+    }
+
+    companion object {
+        const val EXTRA_OPEN_PLAYER = "open_player"
+    }
+}
