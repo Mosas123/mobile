@@ -11,6 +11,7 @@ actor ImagePipeline {
         let config = URLSessionConfiguration.default
         config.urlCache = URLCache(memoryCapacity: 16 << 20, diskCapacity: 256 << 20)
         config.requestCachePolicy = .returnCacheDataElseLoad
+        config.timeoutIntervalForRequest = 8
         return URLSession(configuration: config)
     }()
 
@@ -35,7 +36,7 @@ actor ImagePipeline {
         if let hit = cache.object(forKey: key as NSString) { return hit }
         if let t = tasks[key] { return await t.value }
         let task = Task<UIImage?, Never> { [session] in
-            guard let u = URL(string: url), let (data, _) = try? await session.data(from: u) else { return nil }
+            guard let u = URL(string: url), let data = await Self.load(u, session: session) else { return nil }
             return Self.downsample(data, pixels: size)
         }
         tasks[key] = task
@@ -46,6 +47,25 @@ actor ImagePipeline {
             await MainActor.run { MemoryCache.shared.set(key, img) }
         }
         return img
+    }
+
+    private static func load(_ url: URL, session: URLSession) async -> Data? {
+        let req = URLRequest(url: url)
+        let cache = session.configuration.urlCache
+        if Net.fallback {
+            if let hit = cache?.cachedResponse(for: req) { return hit.data }
+        } else {
+            do {
+                return try await session.data(for: req).0
+            } catch {
+                guard Net.isTransport(error), await Net.confirm(url) else { return nil }
+            }
+        }
+        guard let r = try? await Net.fetch(url), (200..<300).contains(r.status) else { return nil }
+        if let resp = HTTPURLResponse(url: url, statusCode: r.status, httpVersion: "HTTP/1.1", headerFields: r.contentType.map { ["Content-Type": $0] }) {
+            cache?.storeCachedResponse(CachedURLResponse(response: resp, data: r.body), for: req)
+        }
+        return r.body
     }
 
     private static func downsample(_ data: Data, pixels: Int) -> UIImage? {

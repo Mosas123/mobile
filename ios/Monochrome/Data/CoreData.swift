@@ -15,6 +15,14 @@ final class CoreData: MonoData, @unchecked Sendable {
             config: CoreConfig(dataDir: dir.path, userAgent: "Monochrome-iOS/\(version)", lyricsUserAgent: nil),
             storage: KeychainStorage(), challenge: bridge, listener: bridge
         )
+        let c = core
+        Net.install { url, range in
+            let r = try await c.fetch(url: url.absoluteString, range: range)
+            return NetResponse(status: Int(r.status), contentType: r.contentType, contentRange: r.contentRange, contentLength: r.contentLength.map(Int64.init), body: r.body)
+        }
+        if let probe = URL(string: core.apiRoot() + "/") {
+            Task.detached(priority: .utility) { await Net.probe(probe) }
+        }
     }
 
     func connect(_ sink: @escaping @MainActor @Sendable (CoreEvent) -> Void) {

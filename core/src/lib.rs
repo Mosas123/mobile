@@ -36,6 +36,7 @@ pub use sync::{is_url, CloudSync, SyncStatus};
 
 use crate::downloads::DownloadIndex;
 use crate::http::{Ctx, DEFAULT_API_ROOT};
+use crate::rt::run;
 use crate::store::JsonFile;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -210,6 +211,37 @@ impl MonoCore {
             s.legacy_imported = true;
             true
         });
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct HttpResponse {
+    pub status: u16,
+    pub content_type: Option<String>,
+    pub content_range: Option<String>,
+    pub content_length: Option<u64>,
+    pub body: Vec<u8>,
+}
+
+#[uniffi::export]
+impl MonoCore {
+    pub async fn fetch(self: Arc<Self>, url: String, range: Option<String>) -> Result<HttpResponse> {
+        let http = self.ctx.http.clone();
+        run(async move {
+            let mut req = http.get(&url);
+            if let Some(r) = range {
+                req = req.header(reqwest::header::RANGE, r);
+            }
+            let res = req.send().await?;
+            let header = |k: reqwest::header::HeaderName| res.headers().get(k).and_then(|v| v.to_str().ok()).map(str::to_string);
+            let content_type = header(reqwest::header::CONTENT_TYPE);
+            let content_range = header(reqwest::header::CONTENT_RANGE);
+            let content_length = res.content_length();
+            let status = res.status().as_u16();
+            let body = res.bytes().await?.to_vec();
+            Ok(HttpResponse { status, content_type, content_range, content_length, body })
+        })
+        .await
     }
 }
 

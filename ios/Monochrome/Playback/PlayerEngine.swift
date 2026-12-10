@@ -42,6 +42,7 @@ final class PlayerEngine {
     @ObservationIgnored private var loaded: [UUID: AVPlayerItem] = [:]
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
     @ObservationIgnored private var itemObservations: [UUID: [NSKeyValueObservation]] = [:]
+    @ObservationIgnored private var loaders: [UUID: CoreAssetLoader] = [:]
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var prepareTask: Task<Void, Never>?
     @ObservationIgnored private var preloadTask: Task<Void, Never>?
@@ -293,6 +294,7 @@ final class PlayerEngine {
         player.removeAllItems()
         loaded.removeAll()
         itemObservations.removeAll()
+        loaders.removeAll()
         error = nil
         ended = false
         stream = nil
@@ -351,7 +353,14 @@ final class PlayerEngine {
     }
 
     private func makeItem(_ info: StreamInfo, for item: QueueItem) -> AVPlayerItem {
-        let asset = AVURLAsset(url: info.url)
+        let asset: AVURLAsset
+        if Net.fallback, let loader = CoreAssetLoader(source: info.url) {
+            asset = AVURLAsset(url: loader.assetURL)
+            asset.resourceLoader.setDelegate(loader, queue: loader.queue)
+            loaders[item.id] = loader
+        } else {
+            asset = AVURLAsset(url: info.url)
+        }
         let av = AVPlayerItem(asset: asset)
         av.preferredForwardBufferDuration = 30
         loaded[item.id] = av
@@ -362,8 +371,9 @@ final class PlayerEngine {
             av.observe(\.status, options: [.new]) { [weak self] obj, _ in
                 let failed = obj.status == .failed
                 let err = obj.error.map { ($0 as NSError).code }
+                let transport = obj.error.map(Net.isTransport) ?? false
                 let secs = obj.duration.seconds
-                Task { @MainActor in self?.itemStatusChanged(id: id, failed: failed, code: err, duration: secs) }
+                Task { @MainActor in self?.itemStatusChanged(id: id, failed: failed, code: err, transport: transport, duration: secs) }
             },
             av.observe(\.loadedTimeRanges, options: [.new]) { [weak self] obj, _ in
                 let end = obj.loadedTimeRanges.last.map { CMTimeRangeGetEnd($0.timeRangeValue).seconds } ?? 0
@@ -376,10 +386,21 @@ final class PlayerEngine {
         return av
     }
 
-    private func itemStatusChanged(id: UUID, failed: Bool, code: Int?, duration: Double) {
+    private func itemStatusChanged(id: UUID, failed: Bool, code: Int?, transport: Bool, duration: Double) {
         guard let item = items.first(where: { $0.id == id }) else { return }
         if failed {
             if current?.id == id {
+                if transport, !Net.fallback, let url = itemStreams[id]?.url, !url.isFileURL {
+                    Task {
+                        if await Net.confirm(url) {
+                            guard self.current?.id == id else { return }
+                            self.startCurrent(at: self.positionMs(), play: self.playWhenReady)
+                        } else {
+                            await self.handleFailure(MonoError.server("Couldn't load this track"), item: item)
+                        }
+                    }
+                    return
+                }
                 Task { await handleFailure(MonoError.server("Couldn't load this track"), item: item) }
             } else {
                 loaded[id] = nil
@@ -452,6 +473,7 @@ final class PlayerEngine {
         let queued = player.items()
         for extra in queued.dropFirst() { player.remove(extra) }
         loaded = loaded.filter { k, _ in k == current?.id }
+        loaders = loaders.filter { loaded[$0.key] != nil }
         guard repeatMode != .one, let n = nextIndex, n != index, player.currentItem != nil else { return }
         let target = items[n]
         preloadTask = Task { [weak self] in
@@ -478,6 +500,12 @@ final class PlayerEngine {
             MainActor.assumeIsolated { self?.syncTime() }
         }
         let nc = NotificationCenter.default
+        nc.addObserver(forName: Net.didFallBack, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.current != nil, let av = self.player.currentItem, av.status != .readyToPlay, self.stream?.isLocal != true else { return }
+                self.startCurrent(at: self.positionMs(), play: self.playWhenReady)
+            }
+        }
         nc.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] note in
             let obj = (note.object as? AVPlayerItem).map(ObjectIdentifier.init)
             MainActor.assumeIsolated { self?.itemEnded(obj) }
@@ -526,6 +554,7 @@ final class PlayerEngine {
         bufferedMs = 0
         setAnchor(0, rate: player.rate == 0 ? 0 : 1)
         loaded = loaded.filter { $0.key == uid }
+        loaders = loaders.filter { loaded[$0.key] != nil }
         library.recordPlay(item.track)
         updateNowPlaying()
         if let info = stream, !info.isLocal {
