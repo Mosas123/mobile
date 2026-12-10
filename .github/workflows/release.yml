@@ -171,6 +171,52 @@ jobs:
           path: dist
           merge-multiple: true
 
+      - name: Sideload source
+        env:
+          VERSION_CODE: ${{ needs.version.outputs.code }}
+        run: |
+          ipa="Monochrome-$VERSION_NAME-unsigned.ipa"
+          base="https://github.com/$GITHUB_REPOSITORY"
+          raw="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA"
+          jq -n \
+            --arg version "$VERSION_NAME" \
+            --arg build "$VERSION_CODE" \
+            --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg url "$base/releases/download/v$VERSION_NAME/$ipa" \
+            --argjson size "$(stat -c %s "dist/$ipa")" \
+            --arg icon "$raw/ios/Monochrome/Resources/Assets.xcassets/AppIcon.appiconset/icon.png" \
+            --arg site "$base" \
+            '{
+              name: "Monochrome",
+              identifier: "st.monochrome.source",
+              subtitle: "Native Monochrome app for iOS",
+              iconURL: $icon,
+              website: $site,
+              apps: [{
+                name: "Monochrome",
+                bundleIdentifier: "st.monochrome.ios",
+                developerName: "Monochrome",
+                subtitle: "Music player for Monochrome",
+                localizedDescription: "The native Monochrome app for iOS.",
+                iconURL: $icon,
+                tintColor: "000000",
+                category: "entertainment",
+                screenshots: [],
+                versions: [{
+                  version: $version,
+                  buildVersion: $build,
+                  date: $date,
+                  localizedDescription: "See \($site)/releases/tag/v\($version)",
+                  downloadURL: $url,
+                  size: $size,
+                  minOSVersion: "17.0"
+                }],
+                appPermissions: { entitlements: [], privacy: {} }
+              }],
+              news: []
+            }' > dist/source.json
+          jq -e '.apps[0].versions[0].size > 0' dist/source.json > /dev/null
+
       - name: Publish
         run: |
           tag="v$VERSION_NAME"

@@ -16,9 +16,6 @@ struct RootView: View {
                             .accessibilityHidden(router.tab != tab)
                     }
                 }
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    Color.clear.frame(height: 64 + (player.active ? 76 : 24))
-                }
 
                 VStack(spacing: 0) {
                     OfflineBanner()
@@ -87,8 +84,9 @@ struct TabStack: View {
     var body: some View {
         NavigationStack(path: router.path(tab)) {
             root
+                .bottomBarInset()
                 .navigationDestination(for: Route.self) { route in
-                    destination(route)
+                    destination(route).bottomBarInset()
                 }
         }
     }
@@ -149,4 +147,18 @@ extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
     public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         viewControllers.count > 1
     }
+}
+
+private struct BottomBarInset: ViewModifier {
+    @Environment(PlayerEngine.self) private var player
+
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) {
+            Color.clear.frame(height: 64 + (player.active ? 76 : 24))
+        }
+    }
+}
+
+extension View {
+    func bottomBarInset() -> some View { modifier(BottomBarInset()) }
 }

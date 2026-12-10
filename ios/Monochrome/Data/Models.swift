@@ -139,23 +139,11 @@ struct StreamInfo: Sendable {
 
 struct AudioProbe: Sendable, Equatable {
     var codec: String
+    var lossless: Bool
     var sampleRate: Int?
     var bitDepth: Int?
     var channels: Int?
     var bitrate: Int?
-
-    var label: String {
-        if codec == "FLAC" || codec == "PCM", let d = bitDepth, let r = sampleRate {
-            return "\(codec) \(d)/\(Self.rate(r))"
-        }
-        if let b = bitrate { return "\(codec) \(b)" }
-        return codec
-    }
-
-    static func rate(_ hz: Int) -> String {
-        let k = Double(hz) / 1000
-        return k == k.rounded() ? String(Int(k)) : String(format: "%.1f", k)
-    }
 }
 
 struct Genre: Hashable, Identifiable, Sendable {

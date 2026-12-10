@@ -12,7 +12,15 @@ Or download the latest APK from [Releases](https://github.com/monochrome-music/m
 
 ### iOS
 
-Download the unsigned IPA from [Releases](https://github.com/monochrome-music/mobile/releases/latest) and sideload it with AltStore/SideStore/etc.
+[<img src="https://img.shields.io/badge/Add_to-AltStore-018084?style=for-the-badge" alt="Add to AltStore" height="40">](https://intradeus.github.io/http-protocol-redirector?r=altstore://source?url=https://github.com/monochrome-music/mobile/releases/latest/download/source.json) [<img src="https://img.shields.io/badge/Add_to-SideStore-7D4BC8?style=for-the-badge" alt="Add to SideStore" height="40">](https://intradeus.github.io/http-protocol-redirector?r=sidestore://source?url=https://github.com/monochrome-music/mobile/releases/latest/download/source.json)
+
+Or add this source manually in AltStore, SideStore or Feather to install and get updates:
+
+```
+https://github.com/monochrome-music/mobile/releases/latest/download/source.json
+```
+
+Or download the unsigned IPA from [Releases](https://github.com/monochrome-music/mobile/releases/latest) and sideload it manually.
 
 ## Build
 

@@ -16,7 +16,7 @@ struct HomeScreen: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
                 header
                 HStack(spacing: 8) {
                     Chip(text: "Home", selected: tab == 0) { tab = 0 }
@@ -280,6 +280,7 @@ struct SongsShelf: View {
                 }
                 .scrollTargetLayout()
             }
+            .frame(height: songRowHeight * 4)
             .scrollTargetBehavior(.viewAligned)
         }
     }
@@ -332,7 +333,7 @@ private struct CardSkeletons: View {
             }
         }
         .padding(.horizontal, 20)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .clipped()
     }
 }

@@ -493,20 +493,3 @@ struct Spinner: View {
             .onAppear { withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) { spin = true } }
     }
 }
-
-extension AudioProbe {
-    func details(excluded: Int) -> [(String, String)] {
-        var rows: [(String, String)] = [("Source", "Auto")]
-        if codec == "FLAC" || codec == "PCM" {
-            rows.append(("Format", codec == "FLAC" ? "FLAC (lossless)" : "PCM (lossless)"))
-            if let d = bitDepth { rows.append(("Bit depth", "\(d)-bit")) }
-            if let r = sampleRate { rows.append(("Sample rate", "\(Self.rate(r)) kHz")) }
-        } else {
-            rows.append(("Format", "\(codec) (lossy)"))
-            if let b = bitrate { rows.append(("Bitrate", "\(b) kbps")) }
-        }
-        if let c = channels { rows.append(("Channels", c == 2 ? "Stereo" : c == 1 ? "Mono" : "\(c)")) }
-        if excluded > 0 { rows.append(("Note", "Switched after \(plural(excluded, "source")) failed")) }
-        return rows
-    }
-}

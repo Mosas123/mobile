@@ -46,7 +46,9 @@ private enum Entry: Identifiable {
 struct LyricsPanel: View {
     let track: Track
     @Environment(AppModel.self) private var model
-    @State private var lyrics: Lyrics?
+    @State private var loaded: (id: String, lyrics: Lyrics)?
+
+    private var lyrics: Lyrics? { loaded?.id == track.id ? loaded?.lyrics : nil }
 
     var body: some View {
         ZStack {
@@ -57,7 +59,7 @@ struct LyricsPanel: View {
                 } else if let plain = lyrics.plain {
                     ScrollView {
                         Text(plain)
-                            .font(.system(size: 22, weight: .bold))
+                            .font(.system(size: 22, weight: .semibold))
                             .lineSpacing(10)
                             .foregroundStyle(.white.opacity(0.85))
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -76,15 +78,16 @@ struct LyricsPanel: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: track.id) {
-            if let cached = LyricsCache.store[track.id] {
-                lyrics = cached
+            let id = track.id
+            if let cached = LyricsCache.store[id] {
+                loaded = (id, cached)
                 return
             }
-            lyrics = nil
+            loaded = nil
             let l = await model.data.lyrics(for: track)
-            guard !Task.isCancelled else { return }
-            if l.synced != nil || l.plain != nil || l.instrumental { LyricsCache.store[track.id] = l }
-            lyrics = l
+            guard !Task.isCancelled, id == track.id else { return }
+            if l.synced != nil || l.plain != nil || l.instrumental { LyricsCache.store[id] = l }
+            loaded = (id, l)
         }
     }
 }
@@ -217,10 +220,10 @@ private struct LineItem: View {
             let pos = player.positionMs()
             VStack(alignment: line.alignEnd ? .trailing : .leading, spacing: 6) {
                 if !line.words.isEmpty {
-                    WordFlow(words: line.words, size: 30, weight: .heavy, tracking: -0.4, lineHeight: 38, alignEnd: line.alignEnd, lit: isActive, pos: pos)
+                    WordFlow(words: line.words, size: 30, weight: .bold, tracking: -0.4, lineHeight: 38, alignEnd: line.alignEnd, lit: isActive, pos: pos)
                 } else if !line.text.trimmingCharacters(in: .whitespaces).isEmpty {
                     Text(line.text)
-                        .font(.system(size: 30, weight: .heavy))
+                        .font(.system(size: 30, weight: .bold))
                         .tracking(-0.4)
                         .lineSpacing(4)
                         .foregroundStyle(isActive ? .white : wordSynced ? dim : .white.opacity(0.4))
@@ -228,7 +231,7 @@ private struct LineItem: View {
                         .multilineTextAlignment(line.alignEnd ? .trailing : .leading)
                 }
                 if !line.background.isEmpty {
-                    WordFlow(words: line.background, size: 20, weight: .bold, tracking: 0, lineHeight: 26, alignEnd: line.alignEnd, lit: isActive, pos: pos, litScale: 0.85)
+                    WordFlow(words: line.background, size: 20, weight: .semibold, tracking: 0, lineHeight: 26, alignEnd: line.alignEnd, lit: isActive, pos: pos, litScale: 0.85)
                 }
             }
         }

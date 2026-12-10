@@ -564,8 +564,21 @@ extension MonochromeCore.StreamInfo {
 extension AudioProbe {
     init(_ p: StreamProbe) {
         self.init(
-            codec: p.codec, sampleRate: p.sampleRateHz.map(Int.init), bitDepth: p.bitDepth.map(Int.init),
+            codec: p.codec, lossless: p.lossless, sampleRate: p.sampleRateHz.map(Int.init), bitDepth: p.bitDepth.map(Int.init),
             channels: p.channels.map(Int.init), bitrate: p.bitrateKbps.map(Int.init)
         )
+    }
+
+    private var core: StreamProbe {
+        StreamProbe(
+            codec: codec, lossless: lossless, sampleRateHz: sampleRate.map(Int32.init), channels: channels.map(Int32.init),
+            bitDepth: bitDepth.map(Int32.init), bitrateKbps: bitrate.map(Int32.init)
+        )
+    }
+
+    var label: String { probeLabel(probe: core) }
+
+    func details(excluded: Int) -> [(String, String)] {
+        probeDetails(probe: core, excluded: Int32(excluded)).map { ($0.name, $0.value) }
     }
 }
