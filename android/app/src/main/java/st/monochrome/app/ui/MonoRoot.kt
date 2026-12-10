@@ -6,11 +6,14 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -60,7 +63,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -259,26 +264,28 @@ fun MonoRoot(container: AppContainer, player: PlayerConnection, openPlayer: Muta
                 exitTransition = { fadeOut(tween(180)) },
                 popEnterTransition = { fadeIn(tween(220)) },
                 popExitTransition = { fadeOut(tween(180)) },
+                predictivePopEnterTransition = { EnterTransition.None },
+                predictivePopExitTransition = { slideOutHorizontally { it } },
             ) {
-                composable<HomeRoute> { HomeScreen(contentPadding) }
-                composable<SearchRoute> { TrackSelectable("search") { SearchScreen(it.toRoute<SearchRoute>().query, contentPadding) } }
-                composable<LibraryRoute> { TrackSelectable("library") { LibraryScreen(contentPadding) } }
-                composable<AlbumRoute> { TrackSelectable("album:${it.id}") { AlbumScreen(it.toRoute<AlbumRoute>().id, contentPadding) } }
-                composable<ArtistRoute> { ArtistScreen(it.toRoute<ArtistRoute>().id, contentPadding) }
-                composable<CollectionRoute> { TrackSelectable("collection:${it.id}") { CollectionScreen(it.toRoute<CollectionRoute>().kind, contentPadding) } }
-                composable<SettingsRoute> { SettingsScreen(contentPadding) }
-                composable<DataRoute> { DataSettingsScreen(contentPadding) }
-                composable<LoginRoute> { LoginScreen(contentPadding) }
-                composable<AccountRoute> { AccountScreen(contentPadding) }
-                composable<PlaybackSettingsRoute> { PlaybackSettingsScreen(contentPadding) }
-                composable<PlaylistRoute> { TrackSelectable("playlist:${it.id}") { PlaylistScreen(it.toRoute<PlaylistRoute>().id, contentPadding) } }
-                composable<TrackRoute> { TrackScreen(it.toRoute<TrackRoute>().id, contentPadding) }
-                composable<BlockedRoute> { BlockedContentScreen(contentPadding) }
-                composable<MixRoute> { MixScreen(it.toRoute<MixRoute>().id, contentPadding) }
-                composable<GenreRoute> { it.toRoute<GenreRoute>().let { r -> GenreScreen(r.id, r.name, contentPadding) } }
-                composable<HomeSettingsRoute> { HomePageSettingsScreen(contentPadding) }
-                composable<ProfileRoute> { ProfileScreen(it.toRoute<ProfileRoute>().username, contentPadding) }
-                composable<AppearanceRoute> { AppearanceScreen(contentPadding) }
+                page<HomeRoute> { HomeScreen(contentPadding) }
+                page<SearchRoute> { TrackSelectable("search") { SearchScreen(it.toRoute<SearchRoute>().query, contentPadding) } }
+                page<LibraryRoute> { TrackSelectable("library") { LibraryScreen(contentPadding) } }
+                page<AlbumRoute> { TrackSelectable("album:${it.id}") { AlbumScreen(it.toRoute<AlbumRoute>().id, contentPadding) } }
+                page<ArtistRoute> { ArtistScreen(it.toRoute<ArtistRoute>().id, contentPadding) }
+                page<CollectionRoute> { TrackSelectable("collection:${it.id}") { CollectionScreen(it.toRoute<CollectionRoute>().kind, contentPadding) } }
+                page<SettingsRoute> { SettingsScreen(contentPadding) }
+                page<DataRoute> { DataSettingsScreen(contentPadding) }
+                page<LoginRoute> { LoginScreen(contentPadding) }
+                page<AccountRoute> { AccountScreen(contentPadding) }
+                page<PlaybackSettingsRoute> { PlaybackSettingsScreen(contentPadding) }
+                page<PlaylistRoute> { TrackSelectable("playlist:${it.id}") { PlaylistScreen(it.toRoute<PlaylistRoute>().id, contentPadding) } }
+                page<TrackRoute> { TrackScreen(it.toRoute<TrackRoute>().id, contentPadding) }
+                page<BlockedRoute> { BlockedContentScreen(contentPadding) }
+                page<MixRoute> { MixScreen(it.toRoute<MixRoute>().id, contentPadding) }
+                page<GenreRoute> { it.toRoute<GenreRoute>().let { r -> GenreScreen(r.id, r.name, contentPadding) } }
+                page<HomeSettingsRoute> { HomePageSettingsScreen(contentPadding) }
+                page<ProfileRoute> { ProfileScreen(it.toRoute<ProfileRoute>().username, contentPadding) }
+                page<AppearanceRoute> { AppearanceScreen(contentPadding) }
             }
 
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
@@ -357,5 +364,14 @@ private fun BottomBar(current: Tab, onSelect: (Tab) -> Unit) {
                 )
             }
         }
+    }
+}
+
+private inline fun <reified T : Any> NavGraphBuilder.page(
+    noinline content: @Composable AnimatedContentScope.(NavBackStackEntry) -> Unit,
+) {
+    composable<T> { entry ->
+        val scope = this
+        Box(Modifier.fillMaxSize().background(Mono.Black)) { scope.content(entry) }
     }
 }
