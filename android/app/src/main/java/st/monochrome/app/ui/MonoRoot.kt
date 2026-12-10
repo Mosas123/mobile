@@ -1,6 +1,7 @@
 package st.monochrome.app.ui
 
 import android.Manifest
+import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,8 +55,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -68,23 +72,36 @@ import st.monochrome.app.AppContainer
 import st.monochrome.app.data.Track
 import st.monochrome.app.playback.PlayerConnection
 import st.monochrome.app.ui.account.AccountScreen
+import st.monochrome.app.ui.account.ProfileScreen
 import st.monochrome.app.ui.account.LoginScreen
 import st.monochrome.app.ui.album.AlbumScreen
 import st.monochrome.app.ui.artist.ArtistScreen
+import st.monochrome.app.ui.components.SelectionBar
 import st.monochrome.app.ui.components.TrackMenuSheet
+import st.monochrome.app.ui.components.TrackSelectable
+import st.monochrome.app.ui.home.GenreScreen
 import st.monochrome.app.ui.home.HomeScreen
 import st.monochrome.app.ui.library.CollectionScreen
 import st.monochrome.app.ui.library.LibraryScreen
+import st.monochrome.app.ui.mix.MixScreen
 import st.monochrome.app.ui.player.FullPlayer
 import st.monochrome.app.ui.player.MiniPlayer
 import st.monochrome.app.ui.playlist.AddToPlaylistSheet
 import st.monochrome.app.ui.playlist.PlaylistScreen
 import st.monochrome.app.ui.search.SearchScreen
+import st.monochrome.app.ui.settings.PlaybackSettingsScreen
+import st.monochrome.app.ui.settings.BlockedContentScreen
+import st.monochrome.app.ui.settings.HomePageSettingsScreen
+import st.monochrome.app.ui.settings.AppearanceScreen
+import st.monochrome.app.ui.settings.DataSettingsScreen
 import st.monochrome.app.ui.settings.SettingsScreen
+import st.monochrome.app.ui.theme.Appearance
 import st.monochrome.app.ui.theme.LocalAccent
 import st.monochrome.app.ui.theme.Mono
 import st.monochrome.app.ui.theme.rememberAccent
+import st.monochrome.app.ui.track.TrackScreen
 import st.monochrome.core.AuthEvent
+import st.monochrome.core.LinkTarget
 
 private enum class Tab(val label: String, val icon: ImageVector, val selectedIcon: ImageVector) {
     Home("Home", Icons.Outlined.Home, Icons.Rounded.Home),
@@ -111,6 +128,16 @@ fun MonoRoot(container: AppContainer, player: PlayerConnection, openPlayer: Muta
         }
     }
     LaunchedEffect(playerState.active) { if (!playerState.active) expanded = false }
+    val view = LocalView.current
+    val lightBars = Appearance.colors.light && !(expanded && playerState.active)
+    LaunchedEffect(lightBars) {
+        (view.context as? Activity)?.window?.let { w ->
+            WindowCompat.getInsetsController(w, view).run {
+                isAppearanceLightStatusBars = lightBars
+                isAppearanceLightNavigationBars = lightBars
+            }
+        }
+    }
     LaunchedEffect(toast) {
         if (toast != null) {
             delay(1800)
@@ -154,9 +181,14 @@ fun MonoRoot(container: AppContainer, player: PlayerConnection, openPlayer: Muta
             showTrackMenu = { menuTrack = it },
             toast = { toast = it to System.nanoTime() },
             openPlaylist = { expanded = false; nav.navigate(PlaylistRoute(it)) },
+            openMix = { expanded = false; nav.navigate(MixRoute(it)) },
             openLogin = { nav.navigate(LoginRoute) { launchSingleTop = true } },
             openAccount = { nav.navigate(AccountRoute) { launchSingleTop = true } },
+            openProfile = { expanded = false; nav.navigate(ProfileRoute(it)) },
+            openAppearance = { nav.navigate(AppearanceRoute) { launchSingleTop = true } },
             addToPlaylist = { addTracks = it },
+            openTrack = { expanded = false; nav.navigate(TrackRoute(it)) },
+            openBlocked = { nav.navigate(BlockedRoute) { launchSingleTop = true } },
             download = { tracks ->
                 if (Build.VERSION.SDK_INT >= 33 && !askedNotify &&
                     ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -167,6 +199,9 @@ fun MonoRoot(container: AppContainer, player: PlayerConnection, openPlayer: Muta
                 container.downloads.download(tracks)
                 toast = (if (tracks.size == 1) "Downloading" else "Downloading ${tracks.size} songs") to System.nanoTime()
             },
+            openPlaybackSettings = { nav.navigate(PlaybackSettingsRoute) { launchSingleTop = true } },
+            navigate = { nav.navigate(it) },
+            openData = { nav.navigate(DataRoute) { launchSingleTop = true } },
         )
     }
 
@@ -176,6 +211,20 @@ fun MonoRoot(container: AppContainer, player: PlayerConnection, openPlayer: Muta
             actions.openPlaylist(it)
             container.openPlaylist.value = null
         }
+    }
+    val link by container.menu.links.collectAsStateWithLifecycle()
+    LaunchedEffect(link) {
+        when (val l = link) {
+            null -> return@LaunchedEffect
+            is LinkTarget.Album -> actions.openAlbum(l.id)
+            is LinkTarget.Artist -> actions.openArtist(l.id)
+            is LinkTarget.Track -> actions.openTrack(l.id)
+            is LinkTarget.Playlist -> actions.openPlaylist(l.id)
+            is LinkTarget.UserPlaylist -> actions.openPlaylist(l.id)
+            is LinkTarget.Mix -> actions.openMix(l.id)
+            is LinkTarget.User -> actions.openProfile(l.name)
+        }
+        container.menu.links.value = null
     }
     LaunchedEffect(container.account) {
         container.account.messages.collect { actions.toast(it) }
@@ -212,18 +261,30 @@ fun MonoRoot(container: AppContainer, player: PlayerConnection, openPlayer: Muta
                 popExitTransition = { fadeOut(tween(180)) },
             ) {
                 composable<HomeRoute> { HomeScreen(contentPadding) }
-                composable<SearchRoute> { SearchScreen(it.toRoute<SearchRoute>().query, contentPadding) }
-                composable<LibraryRoute> { LibraryScreen(contentPadding) }
-                composable<AlbumRoute> { AlbumScreen(it.toRoute<AlbumRoute>().id, contentPadding) }
+                composable<SearchRoute> { TrackSelectable("search") { SearchScreen(it.toRoute<SearchRoute>().query, contentPadding) } }
+                composable<LibraryRoute> { TrackSelectable("library") { LibraryScreen(contentPadding) } }
+                composable<AlbumRoute> { TrackSelectable("album:${it.id}") { AlbumScreen(it.toRoute<AlbumRoute>().id, contentPadding) } }
                 composable<ArtistRoute> { ArtistScreen(it.toRoute<ArtistRoute>().id, contentPadding) }
-                composable<CollectionRoute> { CollectionScreen(it.toRoute<CollectionRoute>().kind, contentPadding) }
+                composable<CollectionRoute> { TrackSelectable("collection:${it.id}") { CollectionScreen(it.toRoute<CollectionRoute>().kind, contentPadding) } }
                 composable<SettingsRoute> { SettingsScreen(contentPadding) }
+                composable<DataRoute> { DataSettingsScreen(contentPadding) }
                 composable<LoginRoute> { LoginScreen(contentPadding) }
                 composable<AccountRoute> { AccountScreen(contentPadding) }
-                composable<PlaylistRoute> { PlaylistScreen(it.toRoute<PlaylistRoute>().id, contentPadding) }
+                composable<PlaybackSettingsRoute> { PlaybackSettingsScreen(contentPadding) }
+                composable<PlaylistRoute> { TrackSelectable("playlist:${it.id}") { PlaylistScreen(it.toRoute<PlaylistRoute>().id, contentPadding) } }
+                composable<TrackRoute> { TrackScreen(it.toRoute<TrackRoute>().id, contentPadding) }
+                composable<BlockedRoute> { BlockedContentScreen(contentPadding) }
+                composable<MixRoute> { MixScreen(it.toRoute<MixRoute>().id, contentPadding) }
+                composable<GenreRoute> { it.toRoute<GenreRoute>().let { r -> GenreScreen(r.id, r.name, contentPadding) } }
+                composable<HomeSettingsRoute> { HomePageSettingsScreen(contentPadding) }
+                composable<ProfileRoute> { ProfileScreen(it.toRoute<ProfileRoute>().username, contentPadding) }
+                composable<AppearanceRoute> { AppearanceScreen(contentPadding) }
             }
 
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                SelectionBar()
+                ExportHost(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 10.dp))
+                OfflineBanner(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 10.dp))
                 toast?.let { (msg, _) ->
                     Text(
                         msg,
@@ -239,7 +300,7 @@ fun MonoRoot(container: AppContainer, player: PlayerConnection, openPlayer: Muta
                             Brush.verticalGradient(listOf(Color.Transparent, Mono.Black.copy(alpha = 0.85f))),
                         ),
                     ) {
-                        if (playerState.active) MiniPlayer(onExpand = { expanded = true }, modifier = Modifier.padding(top = 8.dp))
+                        if (playerState.active) CompositionLocalProvider(LocalContentColor provides Color.White) { MiniPlayer(onExpand = { expanded = true }, modifier = Modifier.padding(top = 8.dp)) }
                         else Spacer(Modifier.fillMaxWidth().height(24.dp))
                     }
                     Box(Modifier.fillMaxWidth().background(Mono.Black).navigationBarsPadding()) {
@@ -253,7 +314,7 @@ fun MonoRoot(container: AppContainer, player: PlayerConnection, openPlayer: Muta
                 enter = slideInVertically(tween(320)) { it } + fadeIn(tween(200)),
                 exit = slideOutVertically(tween(280)) { it } + fadeOut(tween(280)),
             ) {
-                FullPlayer(onCollapse = { expanded = false })
+                CompositionLocalProvider(LocalContentColor provides Color.White) { FullPlayer(onCollapse = { expanded = false }) }
             }
 
             ChallengeHost(

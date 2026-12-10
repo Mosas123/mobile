@@ -70,14 +70,18 @@ import st.monochrome.app.ui.LocalMono
 import st.monochrome.app.ui.components.Artwork
 import st.monochrome.app.ui.components.DetailScaffold
 import st.monochrome.app.ui.components.DownloadButton
+import st.monochrome.app.ui.components.EntityMenuButton
+import st.monochrome.app.ui.components.EntityTarget
 import st.monochrome.app.ui.components.Leading
 import st.monochrome.app.ui.components.Loadable
 import st.monochrome.app.ui.components.LoadingState
 import st.monochrome.app.ui.components.MessageState
 import st.monochrome.app.ui.components.TrackRow
+import st.monochrome.app.ui.mix.RadioMixButtons
 import st.monochrome.app.ui.components.formatLongDuration
 import st.monochrome.app.ui.theme.LocalAccent
 import st.monochrome.app.ui.theme.Mono
+import st.monochrome.app.ui.theme.contrasting
 import st.monochrome.app.ui.theme.rememberAccent
 
 class AlbumViewModel(private val api: CatalogApi, private val id: String, private val offline: () -> AlbumPage?) : ViewModel() {
@@ -120,6 +124,7 @@ private fun AlbumContent(page: AlbumPage, contentPadding: PaddingValues) {
     val listState = rememberLazyListState()
     val playingHere = player.current?.albumId == album.id && page.tracks.any { it.id == player.current?.id }
     val multiDisc = page.tracks.mapNotNull { it.discNumber }.distinct().size > 1
+    val more = rememberAlbumMore(album)
 
     LaunchedEffect(album.id) {
         mono.library.recordRecent("album", album.id, album.title, album.artistLine, album.artwork)
@@ -127,6 +132,7 @@ private fun AlbumContent(page: AlbumPage, contentPadding: PaddingValues) {
 
     CompositionLocalProvider(LocalAccent provides accent) {
         DetailScaffold(album.title, listState, accent, threshold = 700) {
+            EntityMenuButton(EntityTarget.OfAlbum(album))
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
                 item {
                     Box(Modifier.fillMaxWidth()) {
@@ -138,7 +144,7 @@ private fun AlbumContent(page: AlbumPage, contentPadding: PaddingValues) {
                         )
                         Box(
                             Modifier.matchParentSize().background(
-                                Brush.verticalGradient(listOf(accent.copy(alpha = 0.55f), Color.Black.copy(alpha = 0.7f), Color.Black)),
+                                Brush.verticalGradient(listOf(accent.copy(alpha = 0.55f), Mono.Black.copy(alpha = 0.7f), Mono.Black)),
                             ),
                         )
                         Column(
@@ -194,6 +200,7 @@ private fun AlbumContent(page: AlbumPage, contentPadding: PaddingValues) {
                             )
                         }
                         DownloadButton(page.tracks, page.album.title)
+                        RadioMixButtons("album", album.title, id = album.id, mixArtist = album.artists.firstOrNull { it.id.isNotEmpty() }?.id)
                         Spacer(Modifier.weight(1f))
                         IconButton(onClick = { mono.player.play(page.tracks, shuffle = true, from = page.album.title) }) {
                             Icon(Icons.Rounded.Shuffle, "Shuffle", tint = Mono.Muted, modifier = Modifier.size(26.dp))
@@ -208,7 +215,7 @@ private fun AlbumContent(page: AlbumPage, contentPadding: PaddingValues) {
                             Icon(
                                 if (playingHere && player.playWhenReady) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 "Play",
-                                tint = Color.Black,
+                                tint = accent.contrasting(),
                                 modifier = Modifier.size(30.dp),
                             )
                         }
@@ -241,12 +248,17 @@ private fun AlbumContent(page: AlbumPage, contentPadding: PaddingValues) {
                             }.getOrNull()
                             if (pretty != null) Text(pretty, style = MaterialTheme.typography.bodyMedium, color = Mono.Muted)
                         }
+                        more.originalYear?.let {
+                            Text("Originally released $it", style = MaterialTheme.typography.bodyMedium, color = Mono.Muted)
+                        }
                         page.copyright?.let {
                             Spacer(Modifier.height(4.dp))
                             Text(it, style = MaterialTheme.typography.bodySmall, color = Mono.Faint)
                         }
                     }
                 }
+                albumMoreSections(album, more, mono)
+                item(key = "end") { Spacer(Modifier.height(24.dp)) }
             }
         }
     }

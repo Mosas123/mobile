@@ -105,7 +105,8 @@ struct AlbumScreen: View {
         .task(id: attempt) {
             if case .ready = state { return }
             state = .loading
-            do { state = .ready(try await model.data.album(id)) } catch { state = .failed("Couldn't load this album") }
+            if model.downloads.offline, let page = model.downloads.offlineAlbum(id) { state = .ready(page); return }
+            do { state = .ready(try await model.data.album(id)) } catch { state = model.downloads.offlineAlbum(id).map { .ready($0) } ?? .failed("Couldn't load this album") }
         }
     }
 }
@@ -117,6 +118,7 @@ private struct AlbumContent: View {
     @Environment(Router.self) private var router
     @Environment(\.topInset) private var top
     @State private var accent: Color
+    @State private var originalYear: String?
 
     init(page: AlbumPage) {
         self.page = page
@@ -144,6 +146,7 @@ private struct AlbumContent: View {
                     .buttonStyle(PressStyle(scale: 0.85))
                     .accessibilityLabel(saved ? "Remove album from Library" : "Save album to Library")
                     DownloadButton(tracks: page.tracks, size: 26, tint: accent)
+                    RadioMixButtons(kind: .album, id: album.id, title: album.title, mix: album.artists.first { !$0.id.isEmpty }.map { MixIds.artist($0.id) })
                 }))
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
@@ -161,15 +164,22 @@ private struct AlbumContent: View {
                     if let d = album.releaseDate.flatMap(prettyDate) {
                         Text(d).mono(.bodyMedium).foregroundStyle(Mono.muted)
                     }
+                    if let y = originalYear {
+                        Text("Originally released \(y)").mono(.bodyMedium).foregroundStyle(Mono.muted)
+                    }
                     if let c = page.copyright {
                         Text(c).mono(.bodySmall).foregroundStyle(Mono.faint)
                     }
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 24)
+                AlbumMoreSections(album: album, originalYear: $originalYear)
+                Color.clear.frame(height: 24)
             }
         }
         .modifier(ExtractedAccent(url: album.artwork, accent: $accent))
+        .overlay(alignment: .topTrailing) { EntityMenuButton(target: .album(album)) }
+        .trackSelectable("album:\(album.id)")
         .onAppear { library.recordRecent(.album, id: album.id, title: album.title, subtitle: album.artistLine, artwork: album.artwork) }
     }
 }
@@ -220,7 +230,7 @@ private struct AlbumHeader: View {
         .background {
             ZStack {
                 SoftCover(url: album.artwork).opacity(0.9)
-                LinearGradient(colors: [accent.opacity(0.55), .black.opacity(0.7), .black], startPoint: .top, endPoint: .bottom)
+                LinearGradient(colors: [accent.opacity(0.55), Mono.black.opacity(0.7), Mono.black], startPoint: .top, endPoint: .bottom)
             }
         }
     }
@@ -253,9 +263,7 @@ struct ArtistScreen: View {
 private struct ArtistContent: View {
     let page: ArtistPage
     @Environment(LibraryStore.self) private var library
-    @Environment(PlayerEngine.self) private var player
     @State private var accent: Color
-    @State private var expanded = false
 
     init(page: ArtistPage) {
         self.page = page
@@ -268,35 +276,26 @@ private struct ArtistContent: View {
         DetailScaffold(title: artist.name, tint: accent, threshold: 320) {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ParallaxHero(url: page.banner ?? artist.avatar, name: artist.name)
-                DetailActions(tracks: page.topTracks, from: artist.name, leading: AnyView(
+                DetailActions(tracks: page.topTracks, from: artist.name, leading: AnyView(HStack(spacing: 4) {
                     PillButton(title: following ? "Following" : "Follow", icon: following ? "checkmark" : nil) { library.toggleArtist(artist) }
-                ))
+                    RadioMixButtons(kind: .artist, id: artist.id, title: artist.name, mix: MixIds.artist(artist.id))
+                }))
                 .padding(.leading, 20)
                 .padding(.trailing, 16)
                 .padding(.top, 4)
-                if !page.topTracks.isEmpty {
-                    SectionHeader(title: "Popular")
-                    let shown = Array(page.topTracks.prefix(expanded ? 10 : 5))
-                    ForEach(Array(shown.enumerated()), id: \.element.id) { i, t in
-                        TrackRow(track: t, lead: .number(i + 1)) { player.play(page.topTracks, start: i, from: artist.name) }
-                    }
-                    if page.topTracks.count > 5 {
-                        Button(expanded ? "Show less" : "Show more") {
-                            withAnimation(.spring(ratio: 0.9, stiffness: 400)) { expanded.toggle() }
-                        }
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Mono.muted)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 10)
-                    }
-                }
+                ArtistAbout(artist: artist)
+                PopularTracks(page: page)
+                InLibrarySection(artist: artist)
                 AlbumSection(title: "Albums", albums: page.albums)
                 AlbumSection(title: "Singles & EPs", albums: page.singles)
                 AlbumSection(title: "Compilations", albums: page.compilations)
+                SimilarArtistsSection(artist: artist)
+                if !page.albums.isEmpty || !page.singles.isEmpty { DiscographyButton(artist: artist) }
                 Color.clear.frame(height: 24)
             }
         }
         .modifier(ExtractedAccent(url: artist.avatar ?? page.banner, accent: $accent))
+        .overlay(alignment: .topTrailing) { EntityMenuButton(target: .artist(artist)) }
         .onAppear { library.recordRecent(.artist, id: artist.id, title: artist.name, subtitle: "Artist", artwork: artist.avatar) }
     }
 }
@@ -331,7 +330,7 @@ private struct ParallaxHero: View {
                 .frame(width: g.size.width, height: height, alignment: .top)
                 .clipped()
                 .overlay {
-                    LinearGradient(stops: [.init(color: .black.opacity(0.25), location: 0), .init(color: .clear, location: 0.55), .init(color: .black, location: 1)], startPoint: .top, endPoint: .bottom)
+                    LinearGradient(stops: [.init(color: .black.opacity(0.25), location: 0), .init(color: .clear, location: 0.55), .init(color: Mono.black, location: 1)], startPoint: .top, endPoint: .bottom)
                 }
                 .overlay(alignment: .bottomLeading) {
                     Text(name).mono(.displayMedium).foregroundStyle(Mono.text).lineLimit(2)
@@ -357,6 +356,7 @@ struct CollectionScreen: View {
         DetailScaffold(title: title, tint: tint, threshold: 200) {
             CollectionBody(title: title, tracks: tracks, tint: tint, liked: liked)
         }
+        .trackSelectable(liked ? "liked" : "history")
     }
 }
 
@@ -388,7 +388,7 @@ private struct CollectionBody: View {
             .padding(.top, top + 72)
             .padding(.bottom, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(LinearGradient(colors: [tint.opacity(0.45), .black], startPoint: .top, endPoint: .bottom))
+            .background(LinearGradient(colors: [tint.opacity(0.45), Mono.black], startPoint: .top, endPoint: .bottom))
             if tracks.isEmpty {
                 if liked {
                     MessageState(icon: "heart", title: "Songs you like will appear here", message: "Tap the heart in the player to save a song.")
@@ -503,14 +503,13 @@ private struct PlaylistContent: View {
                         .zIndex(dragging == r.id ? 1 : 0)
                     }
                 } else {
-                    ForEach(Array(keyed(playlist.tracks).enumerated()), id: \.element.id) { i, r in
-                        TrackRow(track: r.item.track) { player.play(tracks, start: i, from: playlist.name) }
-                    }
+                    PlaylistTracks(playlist: playlist, editable: editable)
                 }
                 Color.clear.frame(height: 16)
             }
         }
         .modifier(ExtractedAccent(url: playlist.cover ?? playlist.images.first, accent: $accent))
+        .trackSelectable("playlist:\(playlist.id)")
         .onAppear {
             order = keyed(playlist.tracks)
             library.recordRecent(.playlist, id: playlist.id, title: playlist.name, subtitle: "Playlist", artwork: playlist.cover ?? playlist.images.first)
@@ -619,6 +618,7 @@ private struct PlaylistContent: View {
                         router.open(.playlist(copy.id))
                     }
                     IconButton(icon: "square.and.arrow.up", size: 19, color: Mono.muted) { sharing = true }
+                    if !tracks.isEmpty { RadioMixButtons(kind: .playlist, title: playlist.name, tracks: tracks) }
                 }
                 Spacer()
                 if reorder {
@@ -638,7 +638,7 @@ private struct PlaylistContent: View {
         .padding(.top, top + 64)
         .padding(.bottom, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(LinearGradient(colors: [accent.opacity(0.45), .black], startPoint: .top, endPoint: .bottom))
+        .background(LinearGradient(colors: [accent.opacity(0.45), Mono.black], startPoint: .top, endPoint: .bottom))
     }
 
     private func handle(_ key: String) -> some Gesture {

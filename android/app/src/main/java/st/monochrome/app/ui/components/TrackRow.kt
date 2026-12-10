@@ -60,12 +60,24 @@ fun TrackRow(
     val liked = track.id in library.likedIds
     val downloads by mono.downloads.state.collectAsStateWithLifecycle()
     val download = downloads.byId[track.id]
+    val blocked by mono.container.menu.blocked.collectAsStateWithLifecycle()
+    val hidden = blocked.hides(track)
+    val scope = LocalSelectionScope.current
+    val slot = LocalPlaylistSlot.current
+    val selecting = scope != null && TrackSelection.scope == scope
+    val openMenu = {
+        mono.container.menu.slot = slot
+        mono.showTrackMenu(track)
+    }
 
     Row(
         modifier.fillMaxWidth()
-            .combinedClickable(onClick = onClick, onLongClick = { mono.showTrackMenu(track) })
+            .combinedClickable(
+                onClick = { if (selecting) TrackSelection.toggle(track) else if (!hidden) onClick() },
+                onLongClick = { if (scope != null && !selecting) TrackSelection.begin(scope, track) else if (!selecting) openMenu() },
+            )
             .padding(start = 20.dp, end = 4.dp, top = 7.dp, bottom = 7.dp)
-            .alpha(if (track.playable) 1f else 0.4f),
+            .alpha(if (selecting || (track.playable && !hidden)) 1f else 0.4f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         when (leading) {
@@ -121,7 +133,8 @@ fun TrackRow(
                 )
             }
         }
-        IconButton(onClick = { mono.showTrackMenu(track) }) {
+        if (selecting) SelectionMark(TrackSelection.contains(track))
+        else IconButton(onClick = openMenu) {
             Icon(Icons.Rounded.MoreVert, "More", tint = Mono.Muted)
         }
     }

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SwapVert
@@ -67,6 +68,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import st.monochrome.app.data.PlaylistSlot
 import st.monochrome.app.data.SavedTrack
 import st.monochrome.app.data.UserPlaylist
 import st.monochrome.app.data.artistLine
@@ -82,8 +84,11 @@ import st.monochrome.app.ui.components.ConfirmDialog
 import st.monochrome.app.ui.components.DetailScaffold
 import st.monochrome.app.ui.components.DownloadButton
 import st.monochrome.app.ui.components.Loadable
+import st.monochrome.app.ui.mix.RadioMixButtons
+import st.monochrome.app.ui.mix.startRadio
 import st.monochrome.app.ui.components.LoadingState
 import st.monochrome.app.ui.components.MessageState
+import st.monochrome.app.ui.components.PlaylistSlotProvider
 import st.monochrome.app.ui.components.TrackRow
 import st.monochrome.app.ui.components.formatLongDuration
 import st.monochrome.app.ui.theme.LocalAccent
@@ -158,6 +163,8 @@ private fun PlaylistContent(playlist: UserPlaylist, editable: Boolean, pinned: B
     val order = remember { mutableStateListOf<Row2>() }
     var dragging by remember { mutableStateOf<String?>(null) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
+    val tools = rememberPlaylistTools(playlist, editable)
+    val export = rememberPlaylistExport(playlist)
 
     LaunchedEffect(playlist.id, playlist.name) {
         mono.library.recordRecent("playlist", playlist.id, playlist.name, "Playlist", playlist.cover ?: playlist.images.firstOrNull())
@@ -185,7 +192,7 @@ private fun PlaylistContent(playlist: UserPlaylist, editable: Boolean, pinned: B
             item(key = "header") {
                 Column(
                     Modifier.fillMaxWidth()
-                        .background(Brush.verticalGradient(listOf(tint.copy(alpha = 0.45f), Color.Black)))
+                        .background(Brush.verticalGradient(listOf(tint.copy(alpha = 0.45f), Mono.Black)))
                         .statusBarsPadding()
                         .padding(start = 20.dp, end = 16.dp, top = 64.dp, bottom = 8.dp),
                 ) {
@@ -244,11 +251,17 @@ private fun PlaylistContent(playlist: UserPlaylist, editable: Boolean, pinned: B
                                         leadingIcon = { Icon(Icons.Rounded.Edit, null, tint = Mono.Muted) },
                                         onClick = { more = false; ask = Ask.Edit },
                                     )
+                                    if (tracks.isNotEmpty()) DropdownMenuItem(
+                                        text = { Text("Start radio") },
+                                        leadingIcon = { Icon(Icons.Rounded.Radio, null, tint = Mono.Muted) },
+                                        onClick = { more = false; mono.startRadio(tracks, playlist.name, "playlist") },
+                                    )
                                     if (tracks.size > 1) DropdownMenuItem(
                                         text = { Text("Reorder songs") },
                                         leadingIcon = { Icon(Icons.Rounded.SwapVert, null, tint = Mono.Muted) },
                                         onClick = { more = false; reorder = true },
                                     )
+                                    if (tracks.isNotEmpty()) PlaylistExportItems { more = false; export(it) }
                                     DropdownMenuItem(
                                         text = { Text("Delete playlist") },
                                         leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = Mono.Muted) },
@@ -274,6 +287,7 @@ private fun PlaylistContent(playlist: UserPlaylist, editable: Boolean, pinned: B
                             }) { Icon(Icons.Rounded.LibraryAdd, "Save a copy", tint = Mono.Muted) }
                             IconButton(onClick = ::share) { Icon(Icons.Rounded.Share, "Share", tint = Mono.Muted) }
                             DownloadButton(tracks, playlist.name)
+                            if (tracks.isNotEmpty()) RadioMixButtons("playlist", playlist.name, tracks = tracks)
                         }
                         Spacer(Modifier.weight(1f))
                         if (tracks.isNotEmpty() && !reorder) {
@@ -285,7 +299,7 @@ private fun PlaylistContent(playlist: UserPlaylist, editable: Boolean, pinned: B
                                 Modifier.size(56.dp).clip(CircleShape).background(Mono.Text)
                                     .clickable { mono.player.play(tracks, from = playlist.name) },
                                 contentAlignment = Alignment.Center,
-                            ) { Icon(Icons.Rounded.PlayArrow, "Play", tint = Color.Black, modifier = Modifier.size(30.dp)) }
+                            ) { Icon(Icons.Rounded.PlayArrow, "Play", tint = Mono.OnText, modifier = Modifier.size(30.dp)) }
                         }
                         if (reorder) TextButton(onClick = { reorder = false }) { Text("Done", color = Mono.Text) }
                     }
@@ -325,8 +339,11 @@ private fun PlaylistContent(playlist: UserPlaylist, editable: Boolean, pinned: B
                 }
             } else {
                 itemsIndexed(rows, key = { _, r -> r.key }) { i, r ->
-                    TrackRow(r.item.track, onClick = { mono.player.play(tracks, i, from = playlist.name) })
+                    PlaylistSlotProvider(if (editable) PlaylistSlot(playlist.id, i) else null) {
+                        TrackRow(r.item.track, onClick = { mono.player.play(tracks, i, from = playlist.name) })
+                    }
                 }
+                playlistTrackItems(tools, playlist, editable, mono)
             }
             item(key = "end") { Spacer(Modifier.height(16.dp)) }
         }

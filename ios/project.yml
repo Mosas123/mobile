@@ -53,6 +53,10 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: st.monochrome.auth
             CFBundleURLSchemes: [monochrome]
+    entitlements:
+      path: Monochrome/Monochrome.entitlements
+      properties:
+        com.apple.developer.associated-domains: [applinks:monochrome.st]
   MonochromeUITests:
     type: bundle.ui-testing
     platform: iOS

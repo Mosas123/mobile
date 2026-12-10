@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.graphics.ColorUtils
@@ -38,10 +39,12 @@ private fun tune(argb: Int): Color {
 @Composable
 fun rememberAccent(url: String?): State<Color> {
     val context = LocalContext.current
-    var target by remember { mutableStateOf(url?.let { cache[it] } ?: Mono.DefaultAccent) }
-    LaunchedEffect(url) {
-        if (url == null) {
-            target = Mono.DefaultAccent
+    val dynamic = Appearance.dynamicColors
+    val fallback = Mono.DefaultAccent
+    var target by remember { mutableStateOf(url?.takeIf { dynamic }?.let { cache[it] } ?: fallback) }
+    LaunchedEffect(url, dynamic, fallback) {
+        if (url == null || !dynamic) {
+            target = fallback
             return@LaunchedEffect
         }
         cache[url]?.let {
@@ -69,3 +72,5 @@ fun Color.darken(amount: Float): Color {
     hsl[2] = (hsl[2] * (1 - amount)).coerceIn(0f, 1f)
     return Color(ColorUtils.HSLToColor(hsl))
 }
+
+fun Color.contrasting(): Color = if (luminance() > 0.4f) Color.Black else Color.White

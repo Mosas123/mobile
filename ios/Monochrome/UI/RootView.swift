@@ -21,6 +21,7 @@ struct RootView: View {
                     OfflineBanner()
                         .padding(.bottom, 10)
                         .animation(.spring(ratio: 0.9, stiffness: 300), value: model.downloads.offline)
+                    SelectionBar()
                     if let toast = router.toast {
                         Toast(text: toast)
                             .padding(.bottom, 12)
@@ -37,7 +38,7 @@ struct RootView: View {
                         TabBar()
                     }
                     .background(
-                        LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black.opacity(0.85), location: 0.28), .init(color: .black, location: 0.6)], startPoint: .top, endPoint: .bottom)
+                        LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: Mono.black.opacity(0.85), location: 0.28), .init(color: Mono.black, location: 0.6)], startPoint: .top, endPoint: .bottom)
                             .ignoresSafeArea(edges: .bottom)
                             .allowsHitTesting(false)
                     )
@@ -67,6 +68,7 @@ struct RootView: View {
         .sheet(item: Binding(get: { router.addToPlaylist.map(TrackBatch.init) }, set: { router.addToPlaylist = $0?.tracks })) { batch in
             AddToPlaylistSheet(tracks: batch.tracks)
         }
+        .exportHost()
         .onChange(of: player.active) { _, active in if !active { router.playerExpanded = false } }
         .task(id: player.currentTrack?.artwork) { await model.updateAccent(for: player.currentTrack?.artwork) }
     }
@@ -102,13 +104,22 @@ struct TabStack: View {
     @ViewBuilder private func destination(_ route: Route) -> some View {
         switch route {
         case .album(let id): AlbumScreen(id: id)
+        case .track(let id): TrackScreen(id: id)
         case .artist(let id): ArtistScreen(id: id)
+        case .collection(.albums): SavedAlbumsScreen()
         case .collection(let kind): CollectionScreen(kind: kind)
         case .playlist(let id): PlaylistScreen(id: id)
         case .folder(let id): FolderScreen(id: id)
+        case .genre(let id, let name): GenreScreen(id: id, name: name)
         case .settings: SettingsScreen()
+        case .homeSettings: HomePageSettings()
+        case .data: DataSettingsScreen()
         case .login: LoginScreen()
         case .account: AccountScreen()
+        case .blocked: BlockedContentScreen()
+        case .mix(let id): MixScreen(id: id)
+        case .profile(let username): ProfileScreen(username: username)
+        case .appearance: AppearanceScreen()
         }
     }
 }

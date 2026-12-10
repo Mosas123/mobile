@@ -14,6 +14,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import st.monochrome.app.data.ScrobbleHook
 import st.monochrome.app.playback.PlayerConnection
 import st.monochrome.app.ui.MonoRoot
 import st.monochrome.app.ui.theme.MonoTheme
@@ -60,9 +61,8 @@ class MainActivity : ComponentActivity() {
         val uri = intent?.data ?: return
         intent.data = null
         if (vm.container.account.handleCallback(uri)) return
-        if (uri.host == "monochrome.st" && uri.pathSegments.firstOrNull() == "userplaylist") {
-            uri.pathSegments.getOrNull(1)?.let { vm.container.openPlaylist.value = it }
-        }
+        if (ScrobbleHook.handleCallback(uri)) return
+        vm.container.menu.open(uri.toString())
     }
 
     companion object {

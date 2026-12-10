@@ -297,6 +297,7 @@ impl Streams {
         }
         let v: serde_json::Value = serde_json::from_str(&res.text().await?)?;
         let o = v.as_object().ok_or_else(|| CoreError::Malformed("Malformed response".into()))?;
+        crate::audio::remember(track_id, o);
         let path = content_of(o, "url").ok_or_else(|| CoreError::msg("No stream available"))?;
         let absolute = if path.starts_with("http") { path } else { format!("{root}{path}") };
         let stream_url = protect_url(&absolute, s, host_of(&root).as_deref());

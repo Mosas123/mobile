@@ -70,7 +70,7 @@ fun CollectionScreen(kind: String, contentPadding: PaddingValues) {
             item {
                 Column(
                     Modifier.fillMaxWidth()
-                        .background(Brush.verticalGradient(listOf(tint.copy(alpha = 0.45f), Color.Black)))
+                        .background(Brush.verticalGradient(listOf(tint.copy(alpha = 0.45f), Mono.Black)))
                         .statusBarsPadding()
                         .padding(start = 20.dp, end = 16.dp, top = 72.dp, bottom = 8.dp),
                 ) {
@@ -91,7 +91,7 @@ fun CollectionScreen(kind: String, contentPadding: PaddingValues) {
                         Box(
                             Modifier.size(56.dp).clip(CircleShape).background(Mono.Text).clickable { mono.player.play(tracks, from = title) },
                             contentAlignment = Alignment.Center,
-                        ) { Icon(Icons.Rounded.PlayArrow, "Play", tint = Color.Black, modifier = Modifier.size(30.dp)) }
+                        ) { Icon(Icons.Rounded.PlayArrow, "Play", tint = Mono.OnText, modifier = Modifier.size(30.dp)) }
                     }
                 }
             }

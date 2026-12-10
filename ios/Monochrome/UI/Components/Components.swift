@@ -56,7 +56,7 @@ struct ExplicitBadge: View {
     var body: some View {
         Text("E")
             .font(.system(size: 9, weight: .bold))
-            .foregroundStyle(.black)
+            .foregroundStyle(Mono.black)
             .frame(width: 15, height: 15)
             .background(Mono.muted.opacity(0.85), in: RoundedRectangle(cornerRadius: 3))
             .padding(.trailing, 6)
@@ -133,7 +133,7 @@ struct PillButton: View {
                 if let icon { Image(systemName: icon).font(.system(size: 15, weight: .semibold)) }
                 Text(title).mono(.labelLarge)
             }
-            .foregroundStyle(filled ? Color.black : Mono.text)
+            .foregroundStyle(filled ? Mono.onText : Mono.text)
             .padding(.horizontal, 18)
             .padding(.vertical, 9)
             .background(filled ? Mono.text : Mono.elevated, in: Capsule())
@@ -147,10 +147,10 @@ struct MonoToggleStyle: ToggleStyle {
         Button { configuration.isOn.toggle() } label: {
             ZStack(alignment: configuration.isOn ? .trailing : .leading) {
                 Capsule()
-                    .fill(configuration.isOn ? Color.white : Color.white.opacity(0.08))
-                    .overlay(Capsule().strokeBorder(configuration.isOn ? .clear : Color.white.opacity(0.38), lineWidth: 1.5))
+                    .fill(configuration.isOn ? Mono.text : Mono.text.opacity(0.08))
+                    .overlay(Capsule().strokeBorder(configuration.isOn ? .clear : Mono.text.opacity(0.38), lineWidth: 1.5))
                 Circle()
-                    .fill(configuration.isOn ? Color.black : Color.white.opacity(0.72))
+                    .fill(configuration.isOn ? Mono.onText : Mono.text.opacity(0.72))
                     .frame(width: configuration.isOn ? 22 : 16, height: configuration.isOn ? 22 : 16)
                     .padding(.horizontal, configuration.isOn ? 4 : 7)
             }
@@ -256,7 +256,7 @@ struct Toast: View {
     var body: some View {
         Text(text)
             .mono(.labelLarge)
-            .foregroundStyle(.black)
+            .foregroundStyle(Mono.onText)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .background(Mono.text, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -295,7 +295,7 @@ struct DetailScaffold<Content: View>: View {
                     Button { dismiss() } label: {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(collapsed ? Mono.text : .white)
                             .frame(width: 36, height: 36)
                             .background(Color.black.opacity(0.35 * (1 - barAlpha)), in: Circle())
                             .frame(width: 44, height: 44)
@@ -311,7 +311,7 @@ struct DetailScaffold<Content: View>: View {
                 }
                 .padding(.horizontal, 8)
                 .frame(height: 56)
-                .background(tint.darken(0.72).opacity(barAlpha).ignoresSafeArea(edges: .top))
+                .background((Appearance.shared.colors.light ? Mono.raised : tint.darken(0.72)).opacity(barAlpha).ignoresSafeArea(edges: .top))
                 .animation(.easeOut(duration: 0.2), value: collapsed)
             }
         }
@@ -334,7 +334,7 @@ struct PlayCircle: View {
         Button(action: action) {
             ZStack {
                 Circle().fill(color)
-                PlayPauseIcon(playing: playing, color: .black, size: size * 0.5)
+                PlayPauseIcon(playing: playing, color: color.contrasting, size: size * 0.5)
             }
             .frame(width: size, height: size)
         }

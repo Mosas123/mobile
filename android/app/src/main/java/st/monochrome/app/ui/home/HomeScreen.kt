@@ -57,10 +57,12 @@ import java.util.Calendar
 import st.monochrome.app.data.Album
 import st.monochrome.app.data.Artist
 import st.monochrome.app.data.ExploreFeed
+import st.monochrome.app.data.HomePrefs
 import st.monochrome.app.data.Shelf
 import st.monochrome.app.data.Track
 import st.monochrome.app.data.byId
 import st.monochrome.app.data.images
+import st.monochrome.app.ui.GenreRoute
 import st.monochrome.app.ui.LocalMono
 import st.monochrome.app.ui.components.AlbumCard
 import st.monochrome.app.ui.components.ArtistCard
@@ -96,8 +98,16 @@ fun HomeScreen(contentPadding: PaddingValues) {
     val artists by feed.artists.collectAsStateWithLifecycle()
     val genres by feed.genres.collectAsStateWithLifecycle()
     val explore by feed.explore.collectAsStateWithLifecycle()
+    val prefs = mono.container.homePrefs
+    val showSongs by prefs.flow(HomePrefs.SONGS).collectAsStateWithLifecycle()
+    val showAlbums by prefs.flow(HomePrefs.ALBUMS).collectAsStateWithLifecycle()
+    val showArtists by prefs.flow(HomePrefs.ARTISTS).collectAsStateWithLifecycle()
+    val showJump by prefs.flow(HomePrefs.JUMP).collectAsStateWithLifecycle()
+    val showPicks by prefs.flow(HomePrefs.PICKS).collectAsStateWithLifecycle()
+    val picks = rememberEditorsPicks(tab == 2)
 
     LaunchedEffect(hasActivity, tab) { if (hasActivity && tab == 0) feed.ensure() }
+    LaunchedEffect(showPicks) { if (!showPicks && tab == 2) tab = 0 }
     LaunchedEffect(tab, genre) {
         if (tab == 1) {
             feed.ensureGenres()
@@ -136,6 +146,7 @@ fun HomeScreen(contentPadding: PaddingValues) {
                 when (r.kind) {
                     "album" -> mono.openAlbum(r.id)
                     "artist" -> mono.openArtist(r.id)
+                    "mix" -> mono.openMix(r.id)
                     else -> mono.openPlaylist(r.id)
                 }
             }
@@ -162,6 +173,7 @@ fun HomeScreen(contentPadding: PaddingValues) {
             Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Chip("Home", tab == 0) { tab = 0 }
                 Chip("Explore", tab == 1) { tab = 1 }
+                if (showPicks) Chip("Editor's picks", tab == 2) { tab = 2 }
             }
         }
 
@@ -179,7 +191,7 @@ fun HomeScreen(contentPadding: PaddingValues) {
             if (!hasActivity) {
                 item(key = "welcome") { Welcome() }
             } else {
-                if (jump.isNotEmpty()) {
+                if (showJump && jump.isNotEmpty()) {
                     item(key = "jumpHeader") {
                         ShelfHeader("Jump back in", if (lib.recents.isNotEmpty()) Icons.Rounded.Delete else null, "Clear recents") {
                             mono.library.clearRecents()
@@ -193,27 +205,37 @@ fun HomeScreen(contentPadding: PaddingValues) {
                         }
                     }
                 }
-                item(key = "songsHeader") {
-                    ShelfHeader("Recommended songs", Icons.Rounded.Refresh, "Refresh", enabled = !songs.loading) { feed.refreshSongs() }
+                if (showSongs) {
+                    item(key = "songsHeader") {
+                        ShelfHeader("Recommended songs", Icons.Rounded.Refresh, "Refresh", enabled = !songs.loading) { feed.refreshSongs() }
+                    }
+                    item(key = "songs") {
+                        SongsShelf(songs, "No song recommendations found.", "Failed to load song recommendations.", "Recommended songs")
+                    }
                 }
-                item(key = "songs") {
-                    SongsShelf(songs, "No song recommendations found.", "Failed to load song recommendations.", "Recommended songs")
+                if (showAlbums) {
+                    item(key = "albumsHeader") {
+                        ShelfHeader("Recommended albums", Icons.Rounded.Refresh, "Refresh", enabled = !albums.loading) { feed.refreshAlbums() }
+                    }
+                    item(key = "albums") {
+                        AlbumsShelf(albums, "Tell us more about what you like so we can recommend albums!", "Failed to load album recommendations.")
+                    }
                 }
-                item(key = "albumsHeader") {
-                    ShelfHeader("Recommended albums", Icons.Rounded.Refresh, "Refresh", enabled = !albums.loading) { feed.refreshAlbums() }
-                }
-                item(key = "albums") {
-                    AlbumsShelf(albums, "Tell us more about what you like so we can recommend albums!", "Failed to load album recommendations.")
-                }
-                item(key = "artistsHeader") {
-                    ShelfHeader("Recommended artists", Icons.Rounded.Refresh, "Refresh", enabled = !artists.loading) { feed.refreshArtists() }
-                }
-                item(key = "artists") {
-                    ArtistsShelf(artists, "Listen to more music to get artist recommendations.", "Failed to load artist recommendations.")
+                if (showArtists) {
+                    item(key = "artistsHeader") {
+                        ShelfHeader("Recommended artists", Icons.Rounded.Refresh, "Refresh", enabled = !artists.loading) { feed.refreshArtists() }
+                    }
+                    item(key = "artists") {
+                        ArtistsShelf(artists, "Listen to more music to get artist recommendations.", "Failed to load artist recommendations.")
+                    }
                 }
             }
+        } else if (tab == 1) {
+            exploreContent(genres.map { it.id to it.name }, genre, { id ->
+                if (id == 0) genre = 0 else mono.navigate(GenreRoute(id, genres.firstOrNull { it.id == id }?.name.orEmpty()))
+            }, explore[genre] ?: ExploreFeed())
         } else {
-            exploreContent(genres.map { it.id to it.name }, genre, { genre = it }, explore[genre] ?: ExploreFeed())
+            editorsPicks(picks)
         }
         item(key = "end") { Spacer(Modifier.height(24.dp)) }
     }
@@ -246,7 +268,7 @@ private fun LazyListScope.exploreContent(
 private fun <T> Shelf<T>.pending() = items.isEmpty() && (loading || at == 0L) && !failed
 
 @Composable
-private fun ShelfHeader(
+internal fun ShelfHeader(
     title: String,
     icon: ImageVector? = null,
     description: String? = null,
@@ -265,7 +287,7 @@ private fun ShelfHeader(
 }
 
 @Composable
-private fun Placeholder(text: String) {
+internal fun Placeholder(text: String) {
     Text(
         text,
         style = MaterialTheme.typography.bodyMedium,
@@ -275,7 +297,7 @@ private fun Placeholder(text: String) {
 }
 
 @Composable
-private fun SongsShelf(shelf: Shelf<Track>, empty: String, failed: String, from: String) {
+internal fun SongsShelf(shelf: Shelf<Track>, empty: String, failed: String, from: String) {
     val mono = LocalMono.current
     val height = SongRowHeight * 4
     when {
@@ -305,7 +327,7 @@ private fun SongsShelf(shelf: Shelf<Track>, empty: String, failed: String, from:
 }
 
 @Composable
-private fun AlbumsShelf(shelf: Shelf<Album>, empty: String, failed: String) {
+internal fun AlbumsShelf(shelf: Shelf<Album>, empty: String, failed: String) {
     val mono = LocalMono.current
     when {
         shelf.pending() -> CardSkeletons(150.dp, false)
@@ -369,7 +391,7 @@ private fun Welcome() {
     val mono = LocalMono.current
     Column(
         Modifier.padding(16.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF1C1C1C), Color(0xFF0E0E0E))))
+            .background(Brush.linearGradient(listOf(Mono.Elevated, Mono.Raised)))
             .padding(24.dp),
     ) {
         Text("Welcome to Monochrome", style = MaterialTheme.typography.headlineSmall)
@@ -387,7 +409,7 @@ private fun Welcome() {
         ) {
             Icon(Icons.Rounded.Search, null, tint = Mono.Black)
             Spacer(Modifier.width(10.dp))
-            Text("Artists, songs or albums", color = Color(0xFF444444), style = MaterialTheme.typography.bodyLarge)
+            Text("Artists, songs or albums", color = Mono.Faint, style = MaterialTheme.typography.bodyLarge)
         }
     }
 }

@@ -97,7 +97,7 @@ fun MiniPlayer(onExpand: () -> Unit, modifier: Modifier = Modifier) {
                     Text(
                         state.error ?: t.artistLine,
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (state.error != null) MaterialTheme.colorScheme.error else Mono.Text.copy(alpha = 0.7f),
+                        color = if (state.error != null) MaterialTheme.colorScheme.error else Color.White.copy(alpha = 0.7f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

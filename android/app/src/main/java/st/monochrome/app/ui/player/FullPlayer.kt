@@ -128,7 +128,9 @@ import st.monochrome.app.data.param
 import st.monochrome.app.playback.PlayerState
 import st.monochrome.app.playback.QueueSource
 import st.monochrome.app.ui.LocalMono
+import st.monochrome.app.ui.mix.RadioLoadingLabel
 import st.monochrome.app.ui.components.Artwork
+import st.monochrome.app.ui.theme.Appearance
 import st.monochrome.app.ui.theme.LocalAccent
 import st.monochrome.app.ui.theme.darken
 
@@ -236,6 +238,8 @@ fun FullPlayer(onCollapse: () -> Unit) {
                     panel = if (panel == Panel.Lyrics) Panel.Art else Panel.Lyrics
                 }
                 Spacer(Modifier.weight(1f))
+                PlaybackQuickControls()
+                Spacer(Modifier.weight(1f))
                 ToggleIcon(Icons.AutoMirrored.Rounded.QueueMusic, "Queue", panel == Panel.Queue) {
                     panel = if (panel == Panel.Queue) Panel.Art else Panel.Queue
                 }
@@ -247,6 +251,8 @@ fun FullPlayer(onCollapse: () -> Unit) {
 @Composable
 private fun TopBar(track: Track, state: PlayerState, onCollapse: () -> Unit) {
     val mono = LocalMono.current
+    val radio by mono.container.radio.state.collectAsStateWithLifecycle()
+    val radioLoading by mono.container.radio.loading.collectAsStateWithLifecycle()
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onCollapse) {
             Icon(Icons.Rounded.KeyboardArrowDown, "Close", tint = Color.White, modifier = Modifier.size(30.dp))
@@ -261,7 +267,7 @@ private fun TopBar(track: Track, state: PlayerState, onCollapse: () -> Unit) {
             Text("PLAYING FROM", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.6f))
             Text(
                 when (state.currentSource) {
-                    QueueSource.Auto -> "Autoplay"
+                    QueueSource.Auto -> radio?.name ?: "Autoplay"
                     QueueSource.Queue -> "Your queue"
                     QueueSource.Context -> state.currentFrom ?: track.albumTitle ?: track.artistLine
                 },
@@ -269,6 +275,7 @@ private fun TopBar(track: Track, state: PlayerState, onCollapse: () -> Unit) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (radioLoading) RadioLoadingLabel()
         }
         IconButton(onClick = { mono.showTrackMenu(track) }) {
             Icon(Icons.Rounded.MoreHoriz, "More", tint = Color.White)
@@ -354,8 +361,8 @@ private fun ArtPanel(track: Track, state: PlayerState, s: Shared, modifier: Modi
                 Modifier
                     .graphicsLayer { translationX = offset.value }
                     .scaledSquare(scale)
-                    .shared(s, "art", 10.dp)
-                    .shadow(28.dp, RoundedCornerShape(10.dp)),
+                    .shared(s, "art", artRadius)
+                    .shadow(28.dp, RoundedCornerShape(artRadius)),
             ) {
                 AnimatedContent(
                     shown,
@@ -366,12 +373,14 @@ private fun ArtPanel(track: Track, state: PlayerState, s: Shared, modifier: Modi
                     },
                     label = "art",
                 ) { t ->
-                    Artwork(t.artwork, Modifier.fillMaxSize(), radius = 10.dp)
+                    Artwork(t.artwork, Modifier.fillMaxSize(), radius = artRadius)
                 }
             }
         }
     }
 }
+
+private val artRadius get() = if (Appearance.squareCover) 0.dp else 10.dp
 
 private fun Modifier.scaledSquare(scale: State<Float>): Modifier = layout { measurable, constraints ->
     val full = minOf(constraints.maxWidth, constraints.maxHeight)
@@ -389,9 +398,9 @@ private fun Neighbor(track: Track, scale: State<Float>, visible: () -> Boolean, 
                 alpha = if (visible()) 1f else 0f
             }
             .scaledSquare(scale)
-            .shadow(20.dp, RoundedCornerShape(10.dp)),
+            .shadow(20.dp, RoundedCornerShape(artRadius)),
     ) {
-        Artwork(track.artwork, Modifier.fillMaxSize(), radius = 10.dp)
+        Artwork(track.artwork, Modifier.fillMaxSize(), radius = artRadius)
     }
 }
 

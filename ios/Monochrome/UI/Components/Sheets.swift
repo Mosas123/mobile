@@ -140,7 +140,7 @@ struct SheetAction: View {
 struct RowPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(Color.white.opacity(configuration.isPressed ? 0.06 : 0))
+            .background(Mono.text.opacity(configuration.isPressed ? 0.06 : 0))
     }
 }
 
@@ -203,6 +203,9 @@ struct TrackMenuSheet: View {
                     SheetAction(icon: "arrow.down.circle.fill", label: "Remove download", tint: model.accent) {
                         act { downloads.remove([track.id]); router.showToast("Download removed") }
                     }
+                    SheetAction(icon: "square.and.arrow.down", label: "Export to Files") {
+                        act { router.export = ExportRequest(ids: [track.id], folders: false) }
+                    }
                 }
             }
             if let albumId = track.albumId {
@@ -222,6 +225,10 @@ struct TrackMenuSheet: View {
             SheetAction(icon: "text.badge.plus", label: "Add to queue") {
                 act { player.addToQueue(track); router.showToast("Added to queue") }
             }
+            if track.playable {
+                SheetAction(icon: "dot.radiowaves.left.and.right", label: "Start radio") { act { model.startRadio([track], title: track.title, type: "track") } }
+                SheetAction(icon: "square.stack.3d.down.right", label: "Start mix") { act { router.open(.mix(MixIds.track(track.id))) } }
+            }
             if let albumId = track.albumId {
                 SheetAction(icon: "square.stack", label: "Go to album") { act { router.open(.album(albumId)) } }
             }
@@ -239,9 +246,10 @@ struct TrackMenuSheet: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(RowPressStyle())
+            TrackMenuExtras(track: track)
             Color.clear.frame(height: 8)
         }
-        .sizedSheet()
+        .menuSheet()
     }
 
     private func act(_ block: () -> Void) {
@@ -491,6 +499,7 @@ struct FolderEditor: View {
 
 struct PlaylistMenuSheet: View {
     let playlistId: String
+    @Environment(AppModel.self) private var model
     @Environment(LibraryStore.self) private var library
     @Environment(Router.self) private var router
     @Environment(\.dismiss) private var dismiss
@@ -509,6 +518,9 @@ struct PlaylistMenuSheet: View {
                     SheetAction(icon: pinned ? "pin.slash" : "pin", label: pinned ? "Unpin" : "Pin to top") {
                         library.togglePin(playlist.id)
                         dismiss()
+                    }
+                    if !playlist.tracks.isEmpty {
+                        SheetAction(icon: "dot.radiowaves.left.and.right", label: "Start radio") { model.startRadio(playlist.tracks.map(\.track), title: playlist.name, type: "playlist"); dismiss() }
                     }
                     SheetAction(icon: "folder", label: current == nil ? "Move to folder" : "Move to another folder") {
                         withAnimation(.spring(ratio: 0.9, stiffness: 400)) { picking = true }
@@ -608,7 +620,7 @@ struct AddToFolderSheet: View {
                                 }
                                 Spacer()
                                 Circle().fill(on ? Mono.text : Mono.elevated).frame(width: 24, height: 24)
-                                    .overlay { if on { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(.black) } }
+                                    .overlay { if on { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Mono.onText) } }
                             }
                             .padding(.horizontal, 20)
                             .padding(.vertical, 8)

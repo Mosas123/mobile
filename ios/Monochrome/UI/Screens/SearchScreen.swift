@@ -1,7 +1,7 @@
 import SwiftUI
 
 private enum SearchFilter: String, CaseIterable {
-    case all = "All", songs = "Songs", albums = "Albums", artists = "Artists"
+    case all = "All", songs = "Songs", albums = "Albums", artists = "Artists", playlists = "Playlists"
 }
 
 private enum SearchState {
@@ -16,7 +16,10 @@ struct SearchScreen: View {
     @State private var filter: SearchFilter = .all
     @State private var state: SearchState = .idle
     @State private var attempt = 0
+    @State private var playlists: [CatalogPlaylist] = []
+    @State private var suggestions: [Track] = []
     @FocusState private var focused: Bool
+    @Environment(PlayerEngine.self) private var player
 
     private var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -48,6 +51,15 @@ struct SearchScreen: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
                 .simultaneousGesture(TapGesture().onEnded { focused = false })
+                .overlay(alignment: .top) {
+                    if focused && !trimmed.isEmpty && !suggestions.isEmpty {
+                        SearchSuggestions(term: trimmed, tracks: suggestions) { query = $0; library.recordSearch($0); focused = false } play: { t in
+                            library.recordSearch(query)
+                            focused = false
+                            player.play([t], from: "Search")
+                        }
+                    }
+                }
         }
         .background(Mono.black)
         .hideNavBar()
@@ -57,21 +69,58 @@ struct SearchScreen: View {
                 state = .idle
                 return
             }
+            guard SearchLink(q) == nil else { return }
             try? await Task.sleep(for: .milliseconds(320))
             guard !Task.isCancelled else { return }
             if case .ready = state {} else { state = .loading }
             do {
-                let r = try await model.data.search(q)
-                guard !Task.isCancelled else { return }
-                state = .ready(r)
+                if let pages = model.pages {
+                    let (r, p) = try await pages.searchFull(q)
+                    guard !Task.isCancelled else { return }
+                    playlists = p
+                    state = .ready(r)
+                } else {
+                    let r = try await model.data.search(q)
+                    guard !Task.isCancelled else { return }
+                    playlists = []
+                    state = .ready(r)
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 state = .failed("Search is unavailable right now")
             }
         }
+        .task(id: trimmed) {
+            let q = trimmed
+            guard !q.isEmpty, SearchLink(q) == nil, let pages = model.pages else { suggestions = []; return }
+            try? await Task.sleep(for: .milliseconds(180))
+            guard !Task.isCancelled, let r = try? await pages.searchTracks(q, limit: 8), !Task.isCancelled else { return }
+            suggestions = Array(r.prefix(7))
+        }
+        .onChange(of: query) { _, q in
+            guard let link = SearchLink(q.trimmingCharacters(in: .whitespacesAndNewlines)) else { return }
+            query = ""
+            focused = false
+            open(link)
+        }
         .onChange(of: router.searchFocusToken) { _, _ in focused = true }
+        .onChange(of: query) { old, q in if q.count > old.count + 1, router.openLink(q) { query = "" } }
         .onChange(of: router.tab) { _, t in
             if t == .search { if query.isEmpty { focused = true } } else { focused = false }
+        }
+    }
+
+    private func open(_ link: SearchLink) {
+        switch link {
+        case .album(let id): router.open(.album(id))
+        case .artist(let id): router.open(.artist(id))
+        case .playlist(let id): router.open(.playlist(id))
+        case .catalogPlaylist: router.showToast("This playlist can't be opened in the app")
+        case .track(let id):
+            guard let pages = model.pages else { return }
+            Task {
+                do { player.play([try await pages.track(id)], from: "Search") } catch { router.showToast("Couldn't open this track") }
+            }
         }
     }
 
@@ -113,11 +162,12 @@ struct SearchScreen: View {
             MessageState(icon: "wifi.exclamationmark", title: message, message: "Check your connection and try again.", action: "Retry") { attempt += 1 }
                 .frame(maxHeight: .infinity)
         case let .ready(r):
-            if r.isEmpty {
+            if r.isEmpty && playlists.isEmpty {
                 MessageState(icon: "magnifyingglass", title: "No results for “\(trimmed)”", message: "Try a different spelling or fewer words.")
                     .frame(maxHeight: .infinity)
             } else {
-                SearchResultsList(results: r, filter: filter) { library.recordSearch(query) }
+                SearchResultsList(query: trimmed, results: r, playlists: playlists, filter: filter) { library.recordSearch(query) }
+                    .trackSelectable("search")
             }
         }
     }
@@ -166,11 +216,19 @@ private struct RecentSearches: View {
 }
 
 private struct SearchResultsList: View {
+    let query: String
     let results: SearchResults
+    let playlists: [CatalogPlaylist]
     let filter: SearchFilter
     let commit: () -> Void
+    @Environment(AppModel.self) private var model
     @Environment(PlayerEngine.self) private var player
     @Environment(Router.self) private var router
+    @State private var tracks: [Track]?
+    @State private var albums: [Album]?
+    @State private var artists: [Artist]?
+    @State private var exhausted: Set<SearchFilter> = []
+    @State private var loadingMore = false
 
     var body: some View {
         ScrollView {
@@ -196,19 +254,39 @@ private struct SearchResultsList: View {
                             ForEach(results.albums) { a in AlbumCard(album: a).simultaneousGesture(TapGesture().onEnded(commit)) }
                         }
                     }
-                case .songs:
-                    ForEach(Array(results.tracks.enumerated()), id: \.element.id) { i, t in
-                        TrackRow(track: t) { commit(); player.play(results.tracks, start: i, from: "Search") }
+                    if !playlists.isEmpty {
+                        SectionHeader(title: "Playlists")
+                        HScroller {
+                            ForEach(playlists) { p in
+                                Button { openPlaylist() } label: { MediaCard(artwork: p.artwork, title: p.title, subtitle: playlistLine(p)) }
+                                    .buttonStyle(PressStyle())
+                            }
+                        }
                     }
+                case .songs:
+                    let list = tracks ?? results.tracks
+                    ForEach(Array(list.enumerated()), id: \.element.id) { i, t in
+                        TrackRow(track: t) { commit(); player.play(list, start: i, from: "Search") }
+                    }
+                    more(.songs, count: list.count)
                 case .albums:
-                    ForEach(results.albums) { a in
+                    ForEach(albums ?? results.albums) { a in
                         ListRow(artwork: a.artwork, title: a.title, subtitle: [a.typeLabel, a.artistLine, a.year].compactMap { $0 }.joined(separator: " · "), explicit: a.explicit) {
                             commit(); router.open(.album(a.id))
                         }
                     }
+                    more(.albums, count: (albums ?? results.albums).count)
                 case .artists:
-                    ForEach(results.artists) { a in
+                    ForEach(artists ?? results.artists) { a in
                         ListRow(artwork: a.avatar, title: a.name, subtitle: "Artist", circle: true) { commit(); router.open(.artist(a.id)) }
+                    }
+                    more(.artists, count: (artists ?? results.artists).count)
+                case .playlists:
+                    if playlists.isEmpty {
+                        Text("No playlists found.").mono(.bodyMedium).foregroundStyle(Mono.muted).padding(20)
+                    }
+                    ForEach(playlists) { p in
+                        ListRow(artwork: p.artwork, title: p.title, subtitle: playlistLine(p)) { openPlaylist() }
                     }
                 }
                 Color.clear.frame(height: 16)
@@ -216,6 +294,130 @@ private struct SearchResultsList: View {
             .padding(.top, 4)
         }
         .scrollDismissesKeyboard(.immediately)
+        .onChange(of: query) {
+            tracks = nil
+            albums = nil
+            artists = nil
+            exhausted = []
+        }
+    }
+
+    private func playlistLine(_ p: CatalogPlaylist) -> String {
+        ["Playlist", p.trackCount.map { plural($0, "song") }].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private func openPlaylist() {
+        commit()
+        router.showToast("This playlist can't be opened in the app")
+    }
+
+    @ViewBuilder private func more(_ f: SearchFilter, count: Int) -> some View {
+        if count > 0 && !exhausted.contains(f) && model.pages != nil {
+            Button { loadMore(f, count: count) } label: {
+                HStack(spacing: 8) {
+                    if loadingMore { ProgressView().controlSize(.small).tint(Mono.muted) }
+                    Text("Load more").mono(.labelLarge)
+                }
+                .foregroundStyle(Mono.text)
+                .padding(.horizontal, 18)
+                .frame(height: 40)
+                .background(Mono.elevated, in: Capsule())
+            }
+            .buttonStyle(PressStyle())
+            .disabled(loadingMore)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+        }
+    }
+
+    private func loadMore(_ f: SearchFilter, count: Int) {
+        guard let pages = model.pages else { return }
+        let limit = count + 20
+        loadingMore = true
+        Task {
+            defer { loadingMore = false }
+            var got = 0
+            switch f {
+            case .songs:
+                if let r = try? await pages.searchTracks(query, limit: limit), r.count > count { tracks = r; got = r.count }
+            case .albums:
+                if let r = try? await pages.searchAlbums(query, limit: limit), r.count > count { albums = r; got = r.count }
+            case .artists:
+                if let r = try? await pages.searchArtists(query, limit: limit), r.count > count { artists = r; got = r.count }
+            default: break
+            }
+            if got < limit { exhausted.insert(f) }
+        }
+    }
+}
+
+private enum SearchLink {
+    case album(String), artist(String), track(String), playlist(String), catalogPlaylist(String)
+
+    init?(_ text: String) {
+        guard !text.contains(" "), let url = URL(string: text.hasPrefix("http") ? text : "https://" + text), let rawHost = url.host?.lowercased() else { return nil }
+        let host = rawHost.hasPrefix("www.") ? String(rawHost.dropFirst(4)) : rawHost
+        guard ["monochrome.st", "monochrome.tf", "samidy.com"].contains(host) else { return nil }
+        var parts = url.pathComponents.filter { $0 != "/" }
+        if parts.isEmpty, let f = url.fragment { parts = f.split(separator: "/").map(String.init) }
+        guard parts.count >= 2 else { return nil }
+        let kind = parts[0].lowercased()
+        var rest = Array(parts.dropFirst())
+        while rest.count > 1, ["t", "tracks", "mono", "monochrome"].contains(rest[0].lowercased()) { rest.removeFirst() }
+        guard let id = rest.first?.removingPercentEncoding?.nilIfEmpty else { return nil }
+        switch kind {
+        case "album": self = .album(id)
+        case "artist": self = .artist(id)
+        case "track", "song": self = .track(id)
+        case "userplaylist": self = .playlist(id)
+        case "playlist": self = .catalogPlaylist(id)
+        default: return nil
+        }
+    }
+}
+
+private struct SearchSuggestions: View {
+    let term: String
+    let tracks: [Track]
+    let pick: (String) -> Void
+    let play: (Track) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { pick(term) } label: {
+                HStack(spacing: 14) {
+                    Image(systemName: "magnifyingglass").font(.system(size: 16, weight: .semibold)).foregroundStyle(Mono.muted).frame(width: 40)
+                    Text(term).mono(.bodyLarge).foregroundStyle(Mono.text).lineLimit(1)
+                    Spacer()
+                }
+                .padding(.horizontal, 12)
+                .frame(height: 48)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(RowPressStyle())
+            ForEach(tracks) { t in
+                Button { play(t) } label: {
+                    HStack(spacing: 14) {
+                        Artwork(url: t.artwork, radius: 4, pixels: 120).frame(width: 40, height: 40)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(t.title).mono(.titleSmall).foregroundStyle(Mono.text).lineLimit(1)
+                            Text("Song · \(t.artistLine)").mono(.bodySmall).foregroundStyle(Mono.muted).lineLimit(1)
+                        }
+                        Spacer()
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(RowPressStyle())
+            }
+        }
+        .padding(.vertical, 6)
+        .background(Mono.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Mono.line, lineWidth: 1))
+        .shadow(color: .black.opacity(0.5), radius: 16, y: 8)
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
     }
 }
 
@@ -279,7 +481,7 @@ private struct TopResultCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Image(systemName: isTrack ? "play.fill" : "arrow.up.right")
                         .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(.black)
+                        .foregroundStyle(Mono.onText)
                         .frame(width: 44, height: 44)
                         .background(Mono.text, in: Circle())
                 }

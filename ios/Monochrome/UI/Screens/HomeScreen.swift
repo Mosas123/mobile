@@ -8,6 +8,11 @@ struct HomeScreen: View {
     @Environment(Router.self) private var router
     @State private var tab = 0
     @State private var genre = ""
+    @AppStorage(HomePrefs.songs) private var showSongs = true
+    @AppStorage(HomePrefs.albums) private var showAlbums = true
+    @AppStorage(HomePrefs.artists) private var showArtists = true
+    @AppStorage(HomePrefs.jump) private var showJump = true
+    @AppStorage(HomePrefs.picks) private var showPicks = true
 
     private var hasActivity: Bool {
         let s = library.state
@@ -21,11 +26,12 @@ struct HomeScreen: View {
                 HStack(spacing: 8) {
                     Chip(text: "Home", selected: tab == 0) { tab = 0 }
                     Chip(text: "Explore", selected: tab == 1) { tab = 1 }
+                    if showPicks { Chip(text: "Editor's picks", selected: tab == 2) { tab = 2 } }
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 4)
                 .padding(.bottom, 8)
-                if tab == 0 { homeContent } else { exploreContent }
+                if tab == 0 { homeContent } else if tab == 1 { exploreContent } else { EditorsPicks() }
                 Color.clear.frame(height: 24)
             }
         }
@@ -38,6 +44,7 @@ struct HomeScreen: View {
             feed.ensureGenres()
             feed.ensureExplore(genre.isEmpty ? nil : genre)
         }
+        .onChange(of: showPicks) { if !showPicks && tab == 2 { tab = 0 } }
     }
 
     private var header: some View {
@@ -78,7 +85,7 @@ struct HomeScreen: View {
             Welcome()
         } else {
             let jump = jumpItems
-            if !jump.isEmpty {
+            if showJump && !jump.isEmpty {
                 ShelfHeader(title: "Jump back in", icon: library.state.recents.isEmpty ? nil : "trash") { library.clearRecents() }
                 HScroller {
                     ForEach(jump) { j in
@@ -89,12 +96,18 @@ struct HomeScreen: View {
                     }
                 }
             }
-            ShelfHeader(title: "Recommended songs", icon: "arrow.clockwise", enabled: !feed.songs.loading) { feed.refreshSongs() }
-            SongsShelf(shelf: feed.songs, empty: "No song recommendations found.", failed: "Failed to load song recommendations.", from: "Recommended songs")
-            ShelfHeader(title: "Recommended albums", icon: "arrow.clockwise", enabled: !feed.albums.loading) { feed.refreshAlbums() }
-            AlbumsShelf(shelf: feed.albums, empty: "Tell us more about what you like so we can recommend albums!", failed: "Failed to load album recommendations.")
-            ShelfHeader(title: "Recommended artists", icon: "arrow.clockwise", enabled: !feed.artists.loading) { feed.refreshArtists() }
-            ArtistsShelf(shelf: feed.artists, empty: "Listen to more music to get artist recommendations.", failed: "Failed to load artist recommendations.")
+            if showSongs {
+                ShelfHeader(title: "Recommended songs", icon: "arrow.clockwise", enabled: !feed.songs.loading) { feed.refreshSongs() }
+                SongsShelf(shelf: feed.songs, empty: "No song recommendations found.", failed: "Failed to load song recommendations.", from: "Recommended songs")
+            }
+            if showAlbums {
+                ShelfHeader(title: "Recommended albums", icon: "arrow.clockwise", enabled: !feed.albums.loading) { feed.refreshAlbums() }
+                AlbumsShelf(shelf: feed.albums, empty: "Tell us more about what you like so we can recommend albums!", failed: "Failed to load album recommendations.")
+            }
+            if showArtists {
+                ShelfHeader(title: "Recommended artists", icon: "arrow.clockwise", enabled: !feed.artists.loading) { feed.refreshArtists() }
+                ArtistsShelf(shelf: feed.artists, empty: "Listen to more music to get artist recommendations.", failed: "Failed to load artist recommendations.")
+            }
         }
     }
 
@@ -103,7 +116,7 @@ struct HomeScreen: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 Chip(text: "All", selected: genre.isEmpty) { genre = "" }
-                ForEach(feed.genres) { g in Chip(text: g.name, selected: genre == g.id) { genre = g.id } }
+                ForEach(feed.genres) { g in Chip(text: g.name, selected: false) { router.open(.genre(g.id, g.name)) } }
             }
             .padding(.horizontal, 16)
         }
@@ -149,6 +162,7 @@ struct HomeScreen: View {
                 switch r.kind {
                 case .album: router.open(.album(r.id))
                 case .artist: router.open(.artist(r.id))
+                case .mix: router.open(.mix(r.id))
                 default: router.open(.playlist(r.id))
                 }
             }

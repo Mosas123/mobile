@@ -356,7 +356,7 @@ impl Recommendations {
                 if fresh.len() >= limit - out.len() {
                     break;
                 }
-                if !exclude.contains(&t.id) && !out.iter().any(|o| o.id == t.id) {
+                if !exclude.contains(&t.id) && !out.iter().any(|o| o.id == t.id) && !crate::blocking::hides_track(&t) {
                     fresh.push(t);
                 }
             }

@@ -60,7 +60,11 @@ final class AccountStore {
     }
 
     func signInWithDiscord() async throws {
-        let url = try await data.socialSignInURL(provider: "discord")
+        try await signIn(provider: "discord")
+    }
+
+    func signIn(provider: String) async throws {
+        let url = try await data.socialSignInURL(provider: provider)
         let callback = try await WebAuth.start(url: url, scheme: Self.callbackScheme)
         _ = handleCallback(callback)
     }
@@ -75,6 +79,27 @@ final class AccountStore {
 
     func isUsernameTaken(_ name: String) async throws -> Bool {
         try await data.usernameTaken(name)
+    }
+
+    func saveProfile(_ p: Profile) async throws {
+        try await data.saveProfile(p)
+        apply(data.account())
+    }
+
+    func publicProfile(_ username: String) async throws -> PublicProfile? {
+        try await data.publicProfile(username)
+    }
+
+    func lastfmStats(_ username: String) async -> LastfmStats {
+        await data.lastfmStats(username)
+    }
+
+    func lastfmTarget(_ kind: LastfmKind, name: String, artist: String?) async throws -> LastfmTarget {
+        try await data.lastfmTarget(kind, name: name, artist: artist)
+    }
+
+    func search(_ query: String) async throws -> SearchResults {
+        try await data.search(query)
     }
 
     func syncNow() {

@@ -7,7 +7,10 @@ import st.monochrome.core.LibraryStore as CoreLibrary
 class Library internal constructor(private val core: CoreLibrary, val state: StateFlow<LibraryState>) {
     val quality: StreamQuality get() = state.value.quality
 
-    fun toggleLike(track: Track) = core.toggleLike(track)
+    fun toggleLike(track: Track) {
+        ScrobbleHook.liked(track, track.id !in state.value.likedIds)
+        core.toggleLike(track)
+    }
 
     fun toggleAlbum(album: Album) = core.toggleAlbum(album)
 

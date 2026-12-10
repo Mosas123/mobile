@@ -18,7 +18,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
+import st.monochrome.app.MonoApp
 import st.monochrome.app.data.Library
+import st.monochrome.app.data.RadioSession
 import st.monochrome.app.data.StreamQuality
 import st.monochrome.app.data.Track
 
@@ -49,6 +51,8 @@ class PlayerConnection(context: Context, private val library: Library) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var controller: MediaController? = null
     private val pending = ArrayList<(MediaController) -> Unit>()
+    private val radio = (context.applicationContext as MonoApp).container.radio
+    private val offline by lazy { (context.applicationContext as MonoApp).container.offline }
 
     private val _state = MutableStateFlow(PlayerState())
     val state: StateFlow<PlayerState> = _state.asStateFlow()
@@ -137,11 +141,12 @@ class PlayerConnection(context: Context, private val library: Library) {
 
     private fun items(tracks: List<Track>, source: QueueSource = QueueSource.Context, from: String? = null): List<MediaItem> {
         val q = library.quality
-        return tracks.filter { it.playable }.map { it.toMediaItem(q, source, from) }
+        return tracks.filter { offline.canPlay(it) }.map { it.toMediaItem(q, source, from) }
     }
 
-    fun play(tracks: List<Track>, start: Int = 0, shuffle: Boolean = false, from: String? = null) = withController { c ->
-        val playable = tracks.filter { it.playable }
+    fun play(tracks: List<Track>, start: Int = 0, shuffle: Boolean = false, from: String? = null, session: RadioSession? = null) = withController { c ->
+        radio.set(session)
+        val playable = tracks.filter { offline.canPlay(it) }
         if (playable.isEmpty()) return@withController
         val startTrack = tracks.getOrNull(start)
         val startIndex = if (shuffle) (playable.indices).random() else playable.indexOfFirst { it.id == startTrack?.id }.coerceAtLeast(0)
@@ -153,6 +158,11 @@ class PlayerConnection(context: Context, private val library: Library) {
         if (queued.isNotEmpty()) c.addMediaItems(startIndex + 1, queued)
         c.prepare()
         c.play()
+    }
+
+    fun startRadio(seeds: List<Track>, name: String) {
+        val playable = seeds.filter { it.playable }
+        if (playable.isNotEmpty()) play(playable.take(5), from = name, session = RadioSession(name, playable))
     }
 
     fun playNext(track: Track) = withController { c ->
@@ -173,9 +183,15 @@ class PlayerConnection(context: Context, private val library: Library) {
         }
     }
 
+    fun clearAll() = withController { c ->
+        val cur = c.currentMediaItemIndex
+        if (cur + 1 < c.mediaItemCount) c.removeMediaItems(cur + 1, c.mediaItemCount)
+        if (cur > 0) c.removeMediaItems(0, cur)
+    }
+
     fun setAutoplay(on: Boolean) {
         library.setAutoplay(on)
-        if (!on) withController { c ->
+        if (!on && radio.state.value == null) withController { c ->
             for (i in c.mediaItemCount - 1 downTo c.currentMediaItemIndex + 1) {
                 if (c.getMediaItemAt(i).source == QueueSource.Auto) c.removeMediaItem(i)
             }

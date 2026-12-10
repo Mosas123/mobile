@@ -18,13 +18,14 @@ struct LibraryScreen: View {
             .padding(.trailing, 8)
             .padding(.top, 16)
             .padding(.bottom, 4)
+            PinnedRow()
             tabRow
             TabView(selection: $page) {
-                LikedTracksPage().tag(0)
+                LikedTracksPage().trackSelectable("library-liked").tag(0)
                 AlbumsPage().tag(1)
                 ArtistsPage().tag(2)
                 PlaylistsPage().tag(3)
-                DownloadsPage().tag(4)
+                DownloadsPage().trackSelectable("downloads").tag(4)
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
         }
@@ -92,9 +93,7 @@ private struct LikedTracksPage: View {
                     .padding(.horizontal, 20)
                     .padding(.top, 16)
                     .padding(.bottom, 8)
-                    ForEach(Array(tracks.enumerated()), id: \.element.id) { i, t in
-                        TrackRow(track: t) { player.play(tracks, start: i, from: "Liked Tracks") }
-                    }
+                    LikedTracksList(tracks: tracks)
                 }
             }
         }
@@ -103,12 +102,25 @@ private struct LikedTracksPage: View {
 
 private struct AlbumsPage: View {
     @Environment(LibraryStore.self) private var library
+    @Environment(Router.self) private var router
 
     var body: some View {
         ScrollView {
             if library.state.albums.isEmpty {
                 MessageState(icon: "square.stack", title: "No liked albums yet.", message: "Save albums to find them here.").padding(.top, 40)
             } else {
+                Button { router.open(.collection(.albums)) } label: {
+                    HStack(spacing: 6) {
+                        Text(plural(library.state.albums.count, "album")).mono(.bodyMedium).foregroundStyle(Mono.muted)
+                        Spacer()
+                        Text("View list").mono(.titleSmall).foregroundStyle(Mono.text)
+                        Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Mono.faint)
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 16)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
                 AdaptiveCardGrid(minWidth: 150) { width in
                     ForEach(library.state.albums.map(\.value)) { AlbumCard(album: $0, width: width) }
                 }
@@ -172,11 +184,14 @@ private struct PlaylistsPage: View {
         let empty = folders.isEmpty && s.playlists.isEmpty && s.saved.isEmpty
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 10) {
-                    PillButton(title: "New playlist", icon: "plus") { creating = true }
-                    PillButton(title: "New folder", icon: "folder.badge.plus") { creatingFolder = true }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        PillButton(title: "New playlist", icon: "plus") { creating = true }
+                        PillButton(title: "New folder", icon: "folder.badge.plus") { creatingFolder = true }
+                        ImportPlaylistButton()
+                    }
+                    .padding(.horizontal, 20)
                 }
-                .padding(.horizontal, 20)
                 .padding(.top, 16)
                 .padding(.bottom, 8)
                 if empty {
@@ -195,7 +210,7 @@ private struct PlaylistsPage: View {
                         .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 4)
                     ForEach(s.saved) { item in
                         ListRow(artwork: item.artwork, title: item.title, subtitle: item.subtitle ?? [item.owner, item.count.map { plural($0, "song") }].compactMap { $0 }.joined(separator: " · ")) {
-                            if item.kind == .playlist { router.open(.playlist(item.id)) } else { router.showToast("Mixes can be played on the web for now") }
+                            router.open(item.kind == .playlist ? .playlist(item.id) : .mix(item.id))
                         }
                         .contextMenu {
                             Button(role: .destructive) {
@@ -250,6 +265,13 @@ private struct DownloadsPage: View {
                         PillButton(title: "Shuffle", icon: "shuffle") { player.play(done, shuffle: true, from: "Downloads") }
                     }
                     Spacer(minLength: 0)
+                    if !done.isEmpty {
+                        Button("Export") { router.export = ExportRequest(ids: done.map(\.id), folders: true) }
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Mono.text)
+                            .padding(.horizontal, 4)
+                            .frame(height: 38)
+                    }
                     if !downloads.entries.isEmpty {
                         Button("Remove all") { confirm = true }
                             .font(.system(size: 14, weight: .semibold))

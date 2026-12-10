@@ -14,8 +14,8 @@ import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,16 +27,20 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import st.monochrome.app.MainActivity
 import st.monochrome.app.MonoApp
+import st.monochrome.app.data.RadioSession
 import st.monochrome.app.data.SessionRequiredException
 
-class PlaybackService : MediaSessionService() {
-    private var session: MediaSession? = null
+class PlaybackService : MediaLibraryService() {
+    private var session: MediaLibrarySession? = null
     private lateinit var player: ExoPlayer
+    private var audio: PlaybackAudio? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val retries = HashMap<String, Int>()
     private val reported = HashSet<String>()
     private var autoJob: Job? = null
     private var autoFailedFor: String? = null
+    private var lastIndex = 0
+    private var skips = 0
 
     override fun onCreate() {
         super.onCreate()
@@ -56,8 +60,9 @@ class PlaybackService : MediaSessionService() {
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
         val downloads = container.downloads
-        player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(LocalFirstDataSource.Factory(dataSource, downloads::localPath)))
+        val sources = DefaultMediaSourceFactory(LocalFirstDataSource.Factory(dataSource, downloads::localPath))
+        player = ExoPlayer.Builder(this, DspRenderersFactory(this))
+            .setMediaSourceFactory(sources)
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
                 true,
@@ -66,8 +71,23 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
 
+        player.addListener(ScrobbleListener(player))
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                val index = player.currentMediaItemIndex
+                val back = index < lastIndex && reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK
+                lastIndex = index
+                val blocked = mediaItem?.track?.let(container.menu::hides) == true
+                if (blocked && skips < player.mediaItemCount) {
+                    skips++
+                    when {
+                        back && player.hasPreviousMediaItem() -> player.seekToPreviousMediaItem()
+                        player.hasNextMediaItem() -> player.seekToNextMediaItem()
+                        else -> player.pause()
+                    }
+                    return
+                }
+                skips = 0
                 mediaItem?.track?.let { container.library.recordPlay(it) }
                 topUp()
             }
@@ -126,7 +146,16 @@ class PlaybackService : MediaSessionService() {
                 if (on) topUp()
             }
         }
-        session = MediaSession.Builder(this, player).setSessionActivity(intent).build()
+        audio = PlaybackAudio(this, player, sources, scope)
+        scope.launch {
+            container.radio.state.collect {
+                autoJob?.cancel()
+                autoFailedFor = null
+                container.radio.setLoading(false)
+                topUp()
+            }
+        }
+        session = MediaLibrarySession.Builder(this, player, AutoLibrary(packageName, container, scope)).setSessionActivity(intent).build()
     }
 
     private fun remaining(): Int {
@@ -143,6 +172,8 @@ class PlaybackService : MediaSessionService() {
 
     private fun topUp() {
         val container = (application as MonoApp).container
+        if (container.offline.isOffline) return
+        container.radio.state.value?.let { return radioTopUp(it) }
         if (!container.library.state.value.autoplay) return
         if (player.mediaItemCount == 0 || player.repeatMode != Player.REPEAT_MODE_OFF) return
         if (autoJob?.isActive == true || remaining() > 4) return
@@ -160,7 +191,7 @@ class PlaybackService : MediaSessionService() {
             val recs = runCatching {
                 container.recommendations.similarTo(seeds, exclude, 10) { batch ->
                     withContext(Dispatchers.Main) {
-                        if (container.library.state.value.autoplay && player.mediaItemCount > 0)
+                        if (container.library.state.value.autoplay && container.radio.state.value == null && player.mediaItemCount > 0)
                             player.addMediaItems(batch.map { it.toMediaItem(q, QueueSource.Auto, "Autoplay") })
                     }
                 }
@@ -169,13 +200,30 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+    private fun radioTopUp(radio: RadioSession) {
+        val container = (application as MonoApp).container
+        if (player.mediaItemCount == 0 || autoJob?.isActive == true || remaining() > 2) return
+        if (autoFailedFor == radio.name + player.mediaItemCount) return
+        val ids = (0 until player.mediaItemCount).mapNotNull { player.getMediaItemAt(it).track?.id }
+        container.radio.setLoading(true)
+        autoJob = scope.launch {
+            val q = container.library.quality
+            val batch = runCatching { container.radio.batch(radio.seeds, ids) }.getOrDefault(emptyList())
+            if (container.radio.state.value != radio) return@launch
+            container.radio.setLoading(false)
+            if (batch.isEmpty()) autoFailedFor = radio.name + player.mediaItemCount
+            else player.addMediaItems(batch.map { it.toMediaItem(q, QueueSource.Auto, radio.name) })
+        }
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         if (!player.playWhenReady || player.mediaItemCount == 0) stopSelf()
     }
 
     override fun onDestroy() {
+        audio?.release()
         scope.cancel()
         session?.run {
             player.release()

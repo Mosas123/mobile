@@ -18,11 +18,14 @@ struct TrackRow: View {
     @Environment(Router.self) private var router
     @Environment(DownloadStore.self) private var downloads
     @Environment(\.accent) private var accent
+    @Environment(\.playlistSlot) private var slot
+    @Environment(\.selectionScope) private var scope
 
     var body: some View {
         let current = player.currentTrack?.id == track.id
         let liked = library.isLiked(track.id)
         let playable = downloads.canPlay(track)
+        let selecting = scope != nil && TrackSelection.shared.scope == scope
         HStack(spacing: 0) {
             switch lead {
             case .art:
@@ -58,18 +61,31 @@ struct TrackRow: View {
                 }
             }
             Spacer(minLength: 8)
-            IconButton(icon: "ellipsis", size: 17, color: Mono.muted) { router.trackMenu = track }
+            if selecting {
+                SelectionMark(on: TrackSelection.shared.contains(track))
+            } else {
+                IconButton(icon: "ellipsis", size: 17, color: Mono.muted) { openMenu() }
+            }
         }
         .padding(.leading, 20)
         .padding(.trailing, 4)
         .padding(.vertical, 7)
         .contentShape(Rectangle())
-        .opacity(playable ? 1 : 0.4)
-        .onTapGesture { if playable { onTap() } }
+        .opacity(playable || selecting ? 1 : 0.4)
+        .onTapGesture { if selecting { TrackSelection.shared.toggle(track) } else if playable { onTap() } }
         .onLongPressGesture(minimumDuration: 0.4) {
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            router.trackMenu = track
+            if let scope, !selecting {
+                TrackSelection.shared.begin(scope, with: track)
+            } else if !selecting {
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                openMenu()
+            }
         }
+    }
+
+    private func openMenu() {
+        MenuStore.shared.slot = slot
+        router.trackMenu = track
     }
 
     private var subtitle: String {

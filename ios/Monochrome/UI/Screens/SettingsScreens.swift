@@ -80,6 +80,7 @@ struct SettingsScreen: View {
     @State private var cacheBytes = -1
     @State private var editingAPI = false
     @State private var removingDownloads = false
+    @State private var scrobbling = false
 
     var body: some View {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
@@ -107,6 +108,9 @@ struct SettingsScreen: View {
                 }
                 .buttonStyle(RowPressStyle())
                 GroupDivider()
+                GroupTitle(title: "Display")
+                SettingRow(title: "Appearance", subtitle: "Theme, colors and text size") { router.open(.appearance) }
+                GroupDivider()
                 GroupTitle(title: "Streaming quality")
                 ForEach(StreamQuality.allCases, id: \.self) { q in
                     SettingRow(title: q.label, subtitle: q.detail, action: { player.setQuality(q) }) {
@@ -127,6 +131,18 @@ struct SettingsScreen: View {
                     Toggle("", isOn: Binding(get: { downloads.offlineMode }, set: { downloads.setOffline($0) }))
                         .labelsHidden().toggleStyle(MonoToggleStyle())
                 }
+                NavigationLink { PlaybackSettingsScreen().bottomBarInset() } label: {
+                    SettingRow(title: "Speed, crossfade & volume", subtitle: "Playback speed, gapless, crossfade and ReplayGain") {
+                        Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Mono.faint)
+                    }
+                }
+                .buttonStyle(RowPressStyle())
+                SettingRow(title: "Blocked content", subtitle: "Manage blocked artists, albums and tracks") { router.open(.blocked) }
+                SettingRow(title: "Home page", subtitle: "Choose what shows on Home", action: { router.open(.homeSettings) }) {
+                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Mono.faint)
+                }
+                NavigationLink { AudioEffectsScreen().bottomBarInset() } label: { SettingRow(title: "Audio effects", subtitle: "Equalizer, AutoEQ, mono and spatial audio") }.buttonStyle(RowPressStyle())
+                SettingRow(title: "Scrobbling", subtitle: "Last.fm, ListenBrainz, Libre.fm and more") { scrobbling = true }
                 GroupDivider()
                 GroupTitle(title: "Storage")
                 SettingRow(title: "Downloads", subtitle: "\(formatBytes(downloads.content.usedBytes)) · \(plural(downloads.done.count, "song"))") {
@@ -168,6 +184,7 @@ struct SettingsScreen: View {
                     .foregroundStyle(Mono.text)
                     .padding(8)
                 }
+                SettingRow(title: "Data", subtitle: "Backups, export formats, cache and local data") { router.open(.data) }
                 GroupDivider()
                 GroupTitle(title: "Advanced")
                 SettingRow(title: "API URL", subtitle: library.apiRoot.map { $0.replacingOccurrences(of: "https://", with: "") } ?? "Default") { editingAPI = true }
@@ -182,6 +199,7 @@ struct SettingsScreen: View {
         .hideNavBar()
         .task { cacheBytes = await ImagePipeline.shared.diskUsage }
         .sheet(isPresented: $editingAPI) { APIEditor() }
+        .navigationDestination(isPresented: $scrobbling) { ScrobblingScreen() }
         .alert("Remove all downloads?", isPresented: $removingDownloads) {
             Button("Cancel", role: .cancel) {}
             Button("Remove all", role: .destructive) {
@@ -311,6 +329,15 @@ struct LoginScreen: View {
                     }
                     .buttonStyle(PressStyle(scale: 0.97))
                     .disabled(busy)
+                    ForEach([("google", "Google"), ("github", "GitHub")], id: \.0) { provider in
+                        Button { run { try await account.signIn(provider: provider.0) } } label: {
+                            Text("Continue with \(provider.1)").mono(.titleSmall).foregroundStyle(Mono.text)
+                                .frame(maxWidth: .infinity).frame(height: 50)
+                                .background(Mono.elevated, in: Capsule())
+                        }
+                        .buttonStyle(PressStyle(scale: 0.97))
+                        .disabled(busy)
+                    }
                     HStack(spacing: 12) {
                         Rectangle().fill(Mono.line).frame(height: 1)
                         Text("or").mono(.labelMedium).foregroundStyle(Mono.faint)
@@ -343,7 +370,7 @@ struct LoginScreen: View {
                         } else {
                             Text(mode == .signIn ? "Sign in" : mode == .signUp ? "Create account" : "Send reset link")
                                 .mono(.titleSmall)
-                                .foregroundStyle(canSubmit ? .black : Mono.faint)
+                                .foregroundStyle(canSubmit ? Mono.onText : Mono.faint)
                         }
                     }
                     .frame(maxWidth: .infinity).frame(height: 50)
@@ -489,8 +516,9 @@ struct AccountScreen: View {
                         }
                         .padding(.vertical, 16)
                         GroupTitle(title: "Profile")
-                        SettingRow(title: "Edit profile", subtitle: "Display name, username and avatar") { dialog = .edit }
+                        SettingRow(title: "Edit profile", subtitle: "Name, avatar, banner, status, favorite albums and more") { dialog = .edit }
                         if let h = profile?.username {
+                            SettingRow(title: "View my profile", subtitle: "@\(h)") { router.open(.profile(h)) }
                             SettingRow(title: "View profile on the web", subtitle: "monochrome.st/user/@\(h)") {
                                 let enc = h.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? h
                                 if let url = URL(string: "https://monochrome.st/user/@" + enc) { openURL(url) }
@@ -568,7 +596,7 @@ private struct ClearCloudSheet: View {
                 HStack(spacing: 12) {
                     RoundedRectangle(cornerRadius: 5).strokeBorder(alsoLocal ? Mono.text : Mono.faint, lineWidth: 2)
                         .background(RoundedRectangle(cornerRadius: 5).fill(alsoLocal ? Mono.text : .clear))
-                        .overlay { if alsoLocal { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(.black) } }
+                        .overlay { if alsoLocal { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Mono.onText) } }
                         .frame(width: 22, height: 22)
                     Text("Also clear this device").mono(.bodyMedium).foregroundStyle(Mono.text)
                 }
@@ -583,59 +611,5 @@ private struct ClearCloudSheet: View {
         }
         .padding(24)
         .sizedSheet()
-    }
-}
-
-private struct ProfileEditor: View {
-    @Environment(AccountStore.self) private var account
-    @Environment(Router.self) private var router
-    @Environment(\.dismiss) private var dismiss
-    @State private var displayName = ""
-    @State private var username = ""
-    @State private var avatar = ""
-    @State private var usernameError: String?
-    @State private var error: String?
-    @State private var busy = false
-
-    var body: some View {
-        let avatarInvalid = !avatar.trimmingCharacters(in: .whitespaces).isEmpty && !isImageURL(avatar)
-        let canSave = !busy && !username.trimmingCharacters(in: .whitespaces).isEmpty && !avatarInvalid
-        EditorScaffold(title: "Edit profile", confirm: busy ? "Saving…" : "Save", canSave: canSave) { save() } content: {
-            EditorField(label: "Display name", text: Binding(get: { displayName }, set: { displayName = String($0.prefix(64)) }))
-            EditorField(label: "Username", text: Binding(get: { username }, set: { username = String($0.replacingOccurrences(of: " ", with: "").prefix(32)); usernameError = nil }), keyboard: .asciiCapable, error: usernameError != nil, hint: usernameError ?? (username.isEmpty ? "Username cannot be empty" : nil))
-            EditorField(label: "Avatar image URL", text: $avatar, keyboard: .URL, error: avatarInvalid, hint: avatarInvalid ? "Use an https:// image link" : nil)
-            if let error { Text(error).mono(.bodySmall).foregroundStyle(Mono.error) }
-        }
-        .interactiveDismissDisabled(busy)
-        .onAppear {
-            displayName = account.profile?.displayName ?? account.user?.name ?? ""
-            username = account.profile?.username ?? ""
-            avatar = account.profile?.avatarUrl ?? ""
-        }
-    }
-
-    private func save() {
-        let newName = username.trimmingCharacters(in: .whitespaces)
-        busy = true
-        error = nil
-        usernameError = nil
-        Task {
-            defer { busy = false }
-            do {
-                if newName != account.profile?.username, try await account.isUsernameTaken(newName) {
-                    usernameError = "Username is already taken"
-                    return
-                }
-                try await account.updateProfile(
-                    username: newName,
-                    displayName: displayName.trimmingCharacters(in: .whitespaces),
-                    avatar: avatar.trimmingCharacters(in: .whitespaces)
-                )
-                router.showToast("Profile saved")
-                dismiss()
-            } catch {
-                self.error = error.localizedDescription
-            }
-        }
     }
 }

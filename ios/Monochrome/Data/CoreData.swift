@@ -3,7 +3,7 @@ import MonochromeCore
 import os
 
 final class CoreData: MonoData, @unchecked Sendable {
-    private let core: MonoCore
+    let core: MonoCore
     private let bridge: CoreBridge
 
     init() {
@@ -251,7 +251,7 @@ final class CoreData: MonoData, @unchecked Sendable {
         try await mapped { try await self.core.sync().clearCloud(alsoLocal: alsoLocal) }
     }
 
-    private func mapped<T>(_ work: () async throws -> T) async throws -> T {
+    func mapped<T>(_ work: () async throws -> T) async throws -> T {
         do { return try await work() } catch let e as CoreError {
             switch e {
             case .SessionRequired: throw MonoError.session
@@ -508,7 +508,11 @@ extension AccountContent {
 
 extension Profile {
     init(_ p: MonochromeCore.Profile) {
-        self.init(username: p.username, displayName: p.displayName, avatarUrl: p.avatarUrl, about: p.about, website: p.website)
+        self.init(
+            username: p.username, displayName: p.displayName, avatarUrl: p.avatarUrl, about: p.about, website: p.website,
+            banner: p.banner, status: p.status, lastfmUsername: p.lastfmUsername, favoriteAlbums: p.favoriteAlbums.map(FavoriteAlbum.init),
+            publicPlaylists: p.publicPlaylists, publicLastfm: p.publicLastfm
+        )
     }
 }
 
@@ -526,18 +530,6 @@ extension ChallengeStatus {
         case .interactive: self = .interactive
         case .failed: self = .failed
         }
-    }
-}
-
-extension Lyrics {
-    init(_ l: MonochromeCore.Lyrics) {
-        let word = { (w: MonochromeCore.LyricWord) in LyricWord(startMs: w.startMs, endMs: w.endMs, text: w.text) }
-        self.init(
-            synced: l.synced?.map {
-                LyricLine(timeMs: $0.timeMs, text: $0.text, endMs: $0.endMs, words: $0.words.map(word), background: $0.background.map(word), alignEnd: $0.alignEnd)
-            },
-            plain: l.plain, instrumental: l.instrumental
-        )
     }
 }
 

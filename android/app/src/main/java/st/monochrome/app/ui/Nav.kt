@@ -15,9 +15,18 @@ import st.monochrome.app.playback.PlayerConnection
 @Serializable data class ArtistRoute(val id: String)
 @Serializable data class CollectionRoute(val kind: String)
 @Serializable object SettingsRoute
+@Serializable object DataRoute
 @Serializable object LoginRoute
 @Serializable object AccountRoute
 @Serializable data class PlaylistRoute(val id: String)
+@Serializable object PlaybackSettingsRoute
+@Serializable data class TrackRoute(val id: String)
+@Serializable object BlockedRoute
+@Serializable data class MixRoute(val id: String)
+@Serializable data class GenreRoute(val id: Int, val name: String)
+@Serializable object HomeSettingsRoute
+@Serializable data class ProfileRoute(val username: String)
+@Serializable object AppearanceRoute
 
 class MonoActions(
     val container: AppContainer,
@@ -33,8 +42,16 @@ class MonoActions(
     val openPlaylist: (String) -> Unit = {},
     val openLogin: () -> Unit = {},
     val openAccount: () -> Unit = {},
+    val openProfile: (String) -> Unit = {},
+    val openAppearance: () -> Unit = {},
     val addToPlaylist: (List<Track>) -> Unit = {},
     val download: (List<Track>) -> Unit = {},
+    val openPlaybackSettings: () -> Unit = {},
+    val openTrack: (String) -> Unit = {},
+    val openBlocked: () -> Unit = {},
+    val openMix: (String) -> Unit = {},
+    val navigate: (Any) -> Unit = {},
+    val openData: () -> Unit = {},
 ) {
     val library get() = container.library
     val playlists get() = container.playlists

@@ -47,53 +47,230 @@ struct LyricsPanel: View {
     let track: Track
     @Environment(AppModel.self) private var model
     @State private var loaded: (id: String, lyrics: Lyrics)?
+    @State private var offset: Int64 = 0
+    @State private var shared: SharedLyrics?
+    @AppStorage("lyrics-romanize") private var romanize = false
+    @AppStorage("lyrics-translate") private var translate = false
+    @AppStorage("lyricsRomajiMode") private var romaji = false
 
     private var lyrics: Lyrics? { loaded?.id == track.id ? loaded?.lyrics : nil }
 
+    private var hasJapanese: Bool {
+        guard let lyrics else { return false }
+        return Romaji.hasJapanese(track.title) || Romaji.hasJapanese(track.artistLine) || (lyrics.synced ?? lyrics.plainLines).contains { Romaji.hasJapanese($0.text) }
+    }
+
     var body: some View {
-        ZStack {
+        ZStack(alignment: .top) {
             if let lyrics {
                 if let synced = lyrics.synced, !synced.isEmpty {
-                    SyncedLyrics(lines: synced)
+                    SyncedLyrics(lines: display(synced), source: lyrics.source ?? "lrc.red", offset: offset, romanize: romanize, translate: translate)
                         .id(track.id)
-                } else if let plain = lyrics.plain {
+                } else if lyrics.plain != nil {
                     ScrollView {
-                        Text(plain)
-                            .font(.system(size: 22, weight: .semibold))
-                            .lineSpacing(10)
-                            .foregroundStyle(.white.opacity(0.85))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 28)
-                            .padding(.vertical, 24)
+                        VStack(alignment: .leading, spacing: 14) {
+                            if lyrics.plainLines.isEmpty {
+                                Text(lyrics.plain ?? "")
+                                    .font(.system(size: 22, weight: .semibold))
+                                    .lineSpacing(10)
+                                    .foregroundStyle(.white.opacity(0.85))
+                            } else {
+                                ForEach(Array(display(lyrics.plainLines).enumerated()), id: \.offset) { _, line in
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(line.text)
+                                            .font(.system(size: 22, weight: .semibold))
+                                            .foregroundStyle(.white.opacity(0.85))
+                                        Sublines(line: line, romanize: romanize, translate: translate)
+                                    }
+                                }
+                            }
+                            if let source = lyrics.source {
+                                Text("Lyrics from \(source)")
+                                    .mono(.labelMedium)
+                                    .foregroundStyle(.white.opacity(0.4))
+                                    .padding(.top, 14)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 28)
+                        .padding(.top, 56)
+                        .padding(.bottom, 24)
                     }
                     .scrollIndicators(.hidden)
                 } else if lyrics.instrumental {
                     MessageState(icon: "music.note", title: "Instrumental", message: "Sit back and enjoy.")
                 } else {
-                    MessageState(icon: "quote.bubble", title: "No lyrics for this song", message: "lrc.red doesn't have this one yet.")
+                    MessageState(icon: "quote.bubble", title: "No lyrics for this song", message: "lrc.red and LRCLIB don't have this one yet.")
+                }
+                if lyrics.synced?.isEmpty == false || lyrics.plain != nil {
+                    controls(lyrics)
                 }
             } else {
                 LoadingState()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .sheet(item: $shared) { ShareSheet(items: [$0.url]).presentationDetents([.medium, .large]) }
         .task(id: track.id) {
             let id = track.id
+            offset = model.data.lyricsOffset(trackId: id)
             if let cached = LyricsCache.store[id] {
                 loaded = (id, cached)
-                return
+            } else {
+                loaded = nil
+                let l = await model.data.lyrics(for: track)
+                guard !Task.isCancelled, id == track.id else { return }
+                if l.synced != nil || l.plain != nil || l.instrumental { LyricsCache.store[id] = l }
+                loaded = (id, l)
             }
-            loaded = nil
-            let l = await model.data.lyrics(for: track)
-            guard !Task.isCancelled, id == track.id else { return }
-            if l.synced != nil || l.plain != nil || l.instrumental { LyricsCache.store[id] = l }
-            loaded = (id, l)
+            await augment()
+        }
+        .onChange(of: romanize) { _, on in if on { Task { await augment() } } }
+        .onChange(of: translate) { _, on in if on { Task { await augment() } } }
+    }
+
+    private func controls(_ lyrics: Lyrics) -> some View {
+        HStack(spacing: 8) {
+            Spacer()
+            LyricsChip(title: "Romanization", on: romanize) { romanize.toggle() }
+            LyricsChip(title: "Translate to English", on: translate) { translate.toggle() }
+            Menu {
+                if lyrics.synced?.isEmpty == false {
+                    Section("Sync offset \(String(format: "%+.1fs", Double(offset) / 1000))") {
+                        Button("Lyrics earlier (−0.5s)", systemImage: "minus") { setOffset(offset - 500) }
+                        Button("Lyrics later (+0.5s)", systemImage: "plus") { setOffset(offset + 500) }
+                        Button("Reset offset", systemImage: "arrow.counterclockwise") { setOffset(0) }
+                            .disabled(offset == 0)
+                    }
+                }
+                if hasJapanese {
+                    Toggle("Romaji lyrics", systemImage: "character.ja", isOn: $romaji)
+                }
+                Section("Download") {
+                    Button("Share LRC", systemImage: "square.and.arrow.up") { share(lrc: true) }
+                        .disabled(lyrics.synced?.isEmpty != false)
+                    Button("Share text", systemImage: "doc.plaintext") { share(lrc: false) }
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .frame(width: 34, height: 34)
+                    .background(.white.opacity(0.12), in: Circle())
+                    .contentShape(Circle())
+            }
+            .accessibilityLabel("Lyrics options")
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 4)
+    }
+
+    private func display(_ lines: [LyricLine]) -> [LyricLine] {
+        guard romaji else { return lines }
+        return lines.map { line in
+            guard Romaji.hasJapanese(line.text) || line.background.contains(where: { Romaji.hasJapanese($0.text) }) else { return line }
+            var l = line
+            let text = Romaji.convert(line.text)
+            if !line.words.isEmpty, text != line.text {
+                l.words = [LyricWord(startMs: line.words[0].startMs, endMs: line.words.last?.endMs ?? line.endMs, text: text)]
+            }
+            l.text = text
+            l.background = line.background.map { w in
+                var w = w
+                let trail = w.text.hasSuffix(" ") ? " " : ""
+                w.text = Romaji.convert(w.text) + trail
+                return w
+            }
+            return l
+        }
+    }
+
+    private func augment() async {
+        guard let current = lyrics, current.synced != nil || current.plain != nil else { return }
+        let id = track.id
+        let lines = current.synced ?? current.plainLines
+        var l = current
+        if romanize, lines.contains(where: { $0.romanized == nil && !isLatin($0.text) }) {
+            l = await model.data.romanizedLyrics(for: track)
+        }
+        if translate, lines.contains(where: { $0.translation == nil }) {
+            l = await model.data.translatedLyrics(for: track)
+        }
+        guard !Task.isCancelled, id == track.id, l.synced != nil || l.plain != nil else { return }
+        LyricsCache.store[id] = l
+        loaded = (id, l)
+    }
+
+    private func isLatin(_ s: String) -> Bool {
+        s.unicodeScalars.allSatisfy { $0.value <= 0x024F }
+    }
+
+    private func setOffset(_ ms: Int64) {
+        offset = ms
+        model.data.setLyricsOffset(ms, trackId: track.id)
+    }
+
+    private func share(lrc: Bool) {
+        guard let file = model.data.exportLyrics(for: track, lrc: lrc) else { return }
+        let url = FileManager.default.temporaryDirectory.appending(path: file.filename)
+        guard (try? file.content.write(to: url, atomically: true, encoding: .utf8)) != nil else { return }
+        shared = SharedLyrics(url: url)
+    }
+}
+
+private struct SharedLyrics: Identifiable {
+    let id = UUID()
+    let url: URL
+}
+
+private struct LyricsChip: View {
+    let title: String
+    let on: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(on ? .black : .white.opacity(0.85))
+                .padding(.horizontal, 12)
+                .frame(height: 34)
+                .background(on ? .white : .white.opacity(0.12), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+private struct Sublines: View {
+    let line: LyricLine
+    let romanize: Bool
+    let translate: Bool
+    var alignEnd = false
+
+    var body: some View {
+        if romanize, let r = line.romanized, r != line.text {
+            Text(r)
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(.white.opacity(0.6))
+                .multilineTextAlignment(alignEnd ? .trailing : .leading)
+        }
+        if translate, let t = line.translation, t != line.text {
+            Text(t)
+                .font(.system(size: 17, weight: .medium))
+                .italic()
+                .foregroundStyle(.white.opacity(0.5))
+                .multilineTextAlignment(alignEnd ? .trailing : .leading)
         }
     }
 }
 
 private struct SyncedLyrics: View {
     let lines: [LyricLine]
+    let source: String
+    let offset: Int64
+    let romanize: Bool
+    let translate: Bool
     @Environment(PlayerEngine.self) private var player
     @State private var entries: [Entry] = []
     @State private var active = -1
@@ -112,24 +289,24 @@ private struct SyncedLyrics: View {
                         let distance = active < 0 ? i + 1 : abs(i - active)
                         switch entry {
                         case let .line(_, line, start, _):
-                            LineItem(line: line, isActive: i == active, distance: userScrolling ? 0 : distance, wordSynced: wordSynced) {
+                            LineItem(line: line, isActive: i == active, distance: userScrolling ? 0 : distance, wordSynced: wordSynced, offset: offset, romanize: romanize, translate: translate) {
                                 lastDrag = .distantPast
-                                player.seek(to: Double(start))
+                                player.seek(to: Double(max(start + offset, 0)))
                             }
                             .id(entry.id)
                         case let .gap(start, end):
-                            GapDots(start: start, end: end, active: i == active)
+                            GapDots(start: start, end: end, active: i == active, offset: offset)
                                 .id(entry.id)
                         }
                     }
-                    Text("Lyrics from lrc.red")
+                    Text("Lyrics from \(source)")
                         .mono(.labelMedium)
                         .foregroundStyle(.white.opacity(0.4))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 28)
                 }
                 .padding(.horizontal, 12)
-                .padding(.top, 24)
+                .padding(.top, 56)
                 .padding(.bottom, 360)
             }
             .scrollIndicators(.hidden)
@@ -152,6 +329,7 @@ private struct SyncedLyrics: View {
             }
         }
         .onAppear { if entries.isEmpty { entries = Entry.build(lines) } }
+        .onChange(of: lines) { _, l in entries = Entry.build(l) }
     }
 
     private func scroll(_ proxy: ScrollViewProxy, to index: Int) {
@@ -168,7 +346,7 @@ private struct SyncedLyrics: View {
     }
 
     private func activeIndex(_ pos: Double) -> Int {
-        let p = Int64(pos) + 120
+        let p = Int64(pos) - offset + 120
         var a = -1
         for (i, e) in entries.enumerated() {
             guard e.start <= p else { break }
@@ -211,13 +389,16 @@ private struct LineItem: View {
     let isActive: Bool
     let distance: Int
     let wordSynced: Bool
+    let offset: Int64
+    let romanize: Bool
+    let translate: Bool
     let onTap: () -> Void
     @Environment(PlayerEngine.self) private var player
 
     var body: some View {
         let fade = isActive || distance == 0 ? 1 : 0.75 - Double(min(distance, 4)) * 0.1
         TimelineView(.animation(paused: !(isActive && player.isPlaying))) { _ in
-            let pos = player.positionMs()
+            let pos = player.positionMs() - Double(offset)
             VStack(alignment: line.alignEnd ? .trailing : .leading, spacing: 6) {
                 if !line.words.isEmpty {
                     WordFlow(words: line.words, size: 30, weight: .bold, tracking: -0.4, lineHeight: 38, alignEnd: line.alignEnd, lit: isActive, pos: pos)
@@ -233,6 +414,7 @@ private struct LineItem: View {
                 if !line.background.isEmpty {
                     WordFlow(words: line.background, size: 20, weight: .semibold, tracking: 0, lineHeight: 26, alignEnd: line.alignEnd, lit: isActive, pos: pos, litScale: 0.85)
                 }
+                Sublines(line: line, romanize: romanize, translate: translate, alignEnd: line.alignEnd)
             }
         }
         .frame(maxWidth: .infinity, alignment: line.alignEnd ? .trailing : .leading)
@@ -375,12 +557,13 @@ private struct GapDots: View {
     let start: Int64
     let end: Int64
     let active: Bool
+    let offset: Int64
     @Environment(PlayerEngine.self) private var player
 
     var body: some View {
         if active {
             TimelineView(.animation(paused: !player.isPlaying)) { _ in
-                let pos = player.positionMs()
+                let pos = player.positionMs() - Double(offset)
                 let p = min(max((pos - Double(start)) / Double(max(end - start, 1)), 0), 1)
                 let breathe = 1 + 0.12 * sin(pos / 260)
                 HStack(spacing: 10) {

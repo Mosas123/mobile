@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -27,12 +26,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,15 +58,18 @@ import st.monochrome.app.data.artistIds
 import st.monochrome.app.ui.LocalMono
 import st.monochrome.app.ui.components.AlbumRow
 import st.monochrome.app.ui.components.DetailScaffold
+import st.monochrome.app.ui.components.EntityMenuButton
+import st.monochrome.app.ui.components.EntityTarget
 import st.monochrome.app.ui.components.Leading
 import st.monochrome.app.ui.components.Loadable
 import st.monochrome.app.ui.components.LoadingState
 import st.monochrome.app.ui.components.MessageState
 import st.monochrome.app.ui.components.PillButton
+import st.monochrome.app.ui.mix.RadioMixButtons
 import st.monochrome.app.ui.components.SectionHeader
-import st.monochrome.app.ui.components.TrackRow
 import st.monochrome.app.ui.theme.LocalAccent
 import st.monochrome.app.ui.theme.Mono
+import st.monochrome.app.ui.theme.contrasting
 import st.monochrome.app.ui.theme.rememberAccent
 
 class ArtistViewModel(private val api: CatalogApi, private val id: String) : ViewModel() {
@@ -108,8 +110,13 @@ private fun ArtistContent(page: ArtistPage, contentPadding: PaddingValues) {
     val player by mono.player.state.collectAsStateWithLifecycle()
     val following = artist.id in lib.artistIds
     val listState = rememberLazyListState()
-    var expanded by rememberSaveable { mutableStateOf(false) }
     val playingHere = page.topTracks.any { it.id == player.current?.id }
+    val extras = rememberArtistExtras(artist)
+    val popular = rememberPopular(page)
+    val similar = rememberSimilarArtists(artist)
+    var libraryOpen by rememberSaveable { mutableStateOf(false) }
+    var showBio by remember { mutableStateOf(false) }
+    var showDiscography by remember { mutableStateOf(false) }
 
     LaunchedEffect(artist.id) {
         mono.library.recordRecent("artist", artist.id, artist.name, "Artist", artist.avatar)
@@ -117,6 +124,7 @@ private fun ArtistContent(page: ArtistPage, contentPadding: PaddingValues) {
 
     CompositionLocalProvider(LocalAccent provides accent) {
         DetailScaffold(artist.name, listState, accent, threshold = 520) {
+            EntityMenuButton(EntityTarget.OfArtist(artist))
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
                 item {
                     Box(Modifier.fillMaxWidth().height(380.dp).clipToBounds()) {
@@ -131,7 +139,7 @@ private fun ArtistContent(page: ArtistPage, contentPadding: PaddingValues) {
                         )
                         Box(
                             Modifier.fillMaxSize().background(
-                                Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.25f), 0.55f to Color.Transparent, 1f to Color.Black),
+                                Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.25f), 0.55f to Color.Transparent, 1f to Mono.Black),
                             ),
                         )
                         Text(
@@ -149,6 +157,7 @@ private fun ArtistContent(page: ArtistPage, contentPadding: PaddingValues) {
                             if (following) "Following" else "Follow",
                             icon = if (following) Icons.Rounded.Check else null,
                         ) { mono.library.toggleArtist(artist) }
+                        RadioMixButtons("artist", artist.name, id = artist.id, mixArtist = artist.id)
                         Spacer(Modifier.weight(1f))
                         if (page.topTracks.isNotEmpty()) {
                             IconButton(onClick = { mono.player.play(page.topTracks, shuffle = true, from = page.artist.name) }) {
@@ -164,25 +173,16 @@ private fun ArtistContent(page: ArtistPage, contentPadding: PaddingValues) {
                                 Icon(
                                     if (playingHere && player.playWhenReady) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                     "Play",
-                                    tint = Color.Black,
+                                    tint = accent.contrasting(),
                                     modifier = Modifier.size(30.dp),
                                 )
                             }
                         }
                     }
                 }
-                if (page.topTracks.isNotEmpty()) {
-                    item { SectionHeader("Popular") }
-                    val shown = if (expanded) page.topTracks.take(10) else page.topTracks.take(5)
-                    itemsIndexed(shown, key = { _, t -> "top" + t.id }) { i, t ->
-                        TrackRow(t, onClick = { mono.player.play(page.topTracks, i, from = page.artist.name) }, leading = Leading.Index, index = i)
-                    }
-                    if (page.topTracks.size > 5) item {
-                        TextButton(onClick = { expanded = !expanded }, modifier = Modifier.padding(start = 8.dp)) {
-                            Text(if (expanded) "Show less" else "Show more", color = Mono.Muted, style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                }
+                artistAbout(extras) { showBio = true }
+                popularTracks(popular, page.artist.name, mono)
+                inLibrary(artist, lib, libraryOpen, { libraryOpen = !libraryOpen }, mono)
                 if (page.albums.isNotEmpty()) {
                     item { SectionHeader("Albums") }
                     item { AlbumRow(page.albums, { mono.open(it) }, showArtist = false) }
@@ -195,8 +195,12 @@ private fun ArtistContent(page: ArtistPage, contentPadding: PaddingValues) {
                     item { SectionHeader("Compilations") }
                     item { AlbumRow(page.compilations, { mono.open(it) }, showArtist = false) }
                 }
+                similarArtists(similar, mono)
+                if (page.albums.isNotEmpty() || page.singles.isNotEmpty()) discographyButton { showDiscography = true }
                 item { Spacer(Modifier.height(24.dp)) }
             }
         }
     }
+    if (showBio) extras?.bio?.let { BioSheet(artist.name, it, extras.bioSource) { showBio = false } }
+    if (showDiscography) DiscographySheet(artist) { showDiscography = false }
 }

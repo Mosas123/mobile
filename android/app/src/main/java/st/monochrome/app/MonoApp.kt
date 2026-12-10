@@ -9,6 +9,8 @@ import coil3.disk.directory
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
+import st.monochrome.app.ui.theme.Appearance
+import st.monochrome.app.data.ScrobbleHook
 
 class MonoApp : Application(), SingletonImageLoader.Factory {
     lateinit var container: AppContainer
@@ -16,7 +18,9 @@ class MonoApp : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        Appearance.init(this)
         container = AppContainer(this)
+        ScrobbleHook.init(this)
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader = ImageLoader.Builder(context)

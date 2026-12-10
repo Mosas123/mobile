@@ -80,6 +80,8 @@ struct FullPlayer: View {
                         HStack {
                             ToggleIcon(icon: "quote.bubble", active: router.panel == .lyrics) { switchPanel(.lyrics) }
                             Spacer()
+                            PlaybackQuickControls()
+                            Spacer()
                             ToggleIcon(icon: "list.bullet", active: router.panel == .queue) { switchPanel(.queue) }
                         }
                         .padding(.horizontal, 20)
@@ -189,6 +191,7 @@ private struct TopBar: View {
                 VStack(spacing: 1) {
                     Text("PLAYING FROM").mono(.labelSmall).foregroundStyle(.white.opacity(0.6))
                     Text(source).mono(.labelLarge).foregroundStyle(.white).lineLimit(1)
+                    if player.radioLoading { RadioLoadingLabel(size: .labelSmall) }
                 }
                 .frame(maxWidth: .infinity)
             }
@@ -202,7 +205,7 @@ private struct TopBar: View {
 
     private var source: String {
         switch player.currentSource {
-        case .auto: "Autoplay"
+        case .auto: player.radio?.name ?? "Autoplay"
         case .queue: "Your queue"
         case .context: player.currentFrom ?? track.albumTitle ?? track.artistLine
         }
@@ -247,7 +250,7 @@ private struct FloatingArt: View {
     var body: some View {
         let shown = swipe.pending ?? track
         let dragging = swipe.offset != 0
-        let radius: CGFloat = compact ? 6 : 10
+        let radius: CGFloat = compact ? 6 : Appearance.shared.squareCover ? 0 : 10
         GeometryReader { g in
             ZStack {
                 if !compact, swipe.pending == nil {

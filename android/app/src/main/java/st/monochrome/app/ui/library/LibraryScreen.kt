@@ -1,6 +1,7 @@
 package st.monochrome.app.ui.library
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,9 +17,9 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -66,7 +68,9 @@ import st.monochrome.app.ui.components.ArtistCard
 import st.monochrome.app.ui.components.ConfirmDialog
 import st.monochrome.app.ui.components.MessageState
 import st.monochrome.app.ui.components.PillButton
+import st.monochrome.app.ui.components.PinnedRow
 import st.monochrome.app.ui.components.TrackRow
+import st.monochrome.app.ui.playlist.ImportPlaylistButton
 import st.monochrome.app.ui.playlist.PlaylistEditorDialog
 import st.monochrome.app.ui.search.ListRow
 import st.monochrome.app.ui.theme.LocalAccent
@@ -97,6 +101,7 @@ fun LibraryScreen(contentPadding: PaddingValues) {
             IconButton(onClick = { mono.openCollection("history") }) { Icon(Icons.Rounded.History, "Recently played", tint = Mono.Text) }
             IconButton(onClick = mono.openSettings) { Icon(Icons.Rounded.Settings, "Settings", tint = Mono.Text) }
         }
+        PinnedRow()
         SecondaryScrollableTabRow(
             selectedTabIndex = pager.currentPage,
             containerColor = Color.Transparent,
@@ -138,33 +143,7 @@ private fun LikedTracksPage(contentPadding: PaddingValues) {
     val mono = LocalMono.current
     val lib by mono.library.state.collectAsStateWithLifecycle()
     val tracks = remember(lib.liked) { lib.liked.map { it.track } }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
-        if (tracks.isEmpty()) {
-            item(key = "empty") {
-                MessageState("No liked tracks yet.", "Tap the heart on any song to save it here.", icon = Icons.Rounded.FavoriteBorder)
-            }
-            return@LazyColumn
-        }
-        item(key = "actions") {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    "${tracks.size} ${if (tracks.size == 1) "song" else "songs"}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Mono.Muted,
-                    modifier = Modifier.weight(1f),
-                )
-                PillButton("Shuffle", icon = Icons.Rounded.Shuffle) { mono.player.play(tracks, shuffle = true, from = "Liked Tracks") }
-                PillButton("Play", filled = true, icon = Icons.Rounded.PlayArrow) { mono.player.play(tracks, from = "Liked Tracks") }
-            }
-        }
-        itemsIndexed(tracks, key = { _, t -> t.id }) { i, t ->
-            TrackRow(t, onClick = { mono.player.play(tracks, i, from = "Liked Tracks") })
-        }
-    }
+    LikedTracksList(tracks, contentPadding)
 }
 
 @Composable
@@ -233,11 +212,12 @@ private fun PlaylistsPage(contentPadding: PaddingValues, openFolder: (String) ->
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
         item(key = "actions") {
             Row(
-                Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp),
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 PillButton("New playlist", icon = Icons.Rounded.Add) { creating = true }
                 PillButton("New folder", icon = Icons.Rounded.CreateNewFolder) { creatingFolder = true }
+                ImportPlaylistButton()
             }
         }
         if (empty) item(key = "empty") {
@@ -292,7 +272,7 @@ private fun SavedRow(item: ItemRef) {
         },
     ) {
         if (item.kind == "playlist") mono.openPlaylist(item.id)
-        else mono.toast("Mixes can be played on the web for now")
+        else mono.openMix(item.id)
     }
 }
 
@@ -303,6 +283,7 @@ private fun DownloadsPage(contentPadding: PaddingValues) {
     val ready = remember(state.items) { state.items.filter { it.done }.map { it.track } }
     var confirm by remember { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
+        item(key = "storage") { DownloadsStorage(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp)) }
         if (state.items.isEmpty()) {
             item(key = "empty") {
                 MessageState(
@@ -343,6 +324,7 @@ private fun DownloadsPage(contentPadding: PaddingValues) {
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (state.failed > 0) PillButton("Retry ${state.failed} failed", icon = Icons.Rounded.Refresh) { mono.downloads.retryFailed() }
+                if (ready.isNotEmpty()) PillButton("Export", icon = Icons.Rounded.FileDownload) { mono.container.exporter.request(ready.map { it.id }, true) }
                 PillButton("Remove all", icon = Icons.Rounded.DeleteOutline) { confirm = true }
             }
         }

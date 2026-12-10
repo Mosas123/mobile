@@ -16,6 +16,7 @@ struct QueuePanel: View {
         let groups = buildGroups()
         let hasAuto = groups.contains { $0.source == .auto }
         List {
+            QueueActions()
             ForEach(groups) { group in
                 Section {
                     ForEach(group.rows) { item in
@@ -39,7 +40,11 @@ struct QueuePanel: View {
                     header(title: group.title, source: group.source)
                 }
             }
-            if !hasAuto {
+            if player.radioLoading {
+                RadioLoadingLabel().padding(.horizontal, 24).padding(.vertical, 12)
+                    .listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
+            }
+            if !hasAuto, player.radio == nil {
                 Section {
                     if !library.state.autoplay {
                         Text("Turn on to keep the music going with similar songs when your queue ends.")
@@ -84,7 +89,7 @@ struct QueuePanel: View {
                 let title = switch item.source {
                 case .queue: "Next in queue"
                 case .context: item.from.map { "Next from \($0)" } ?? (player.shuffle ? "Up next · Shuffling" : "Up next")
-                case .auto: "Autoplay"
+                case .auto: player.radio?.name ?? "Autoplay"
                 }
                 out.append(QueueGroup(id: "h-\(out.count)-\(item.source)", title: title, source: item.source, start: offset, rows: []))
                 lastKey = key
@@ -102,7 +107,7 @@ struct QueuePanel: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).mono(.titleMedium).foregroundStyle(.white).lineLimit(1)
                 if source == .auto {
-                    Text("Similar to what you're playing").mono(.bodySmall).foregroundStyle(.white.opacity(0.55))
+                    Text(player.radio == nil ? "Similar to what you're playing" : "Infinite radio").mono(.bodySmall).foregroundStyle(.white.opacity(0.55))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -113,6 +118,8 @@ struct QueuePanel: View {
                     .foregroundStyle(.white.opacity(0.8))
                     .padding(.horizontal, 12)
                     .frame(height: 36)
+            case .auto where player.radio != nil:
+                EmptyView()
             case .auto:
                 Toggle("Autoplay", isOn: Binding(get: { library.state.autoplay }, set: { on in withAnimation { player.setAutoplay(on) } }))
                     .labelsHidden()
@@ -153,5 +160,6 @@ private struct QueueRow: View {
         .padding(.leading, 24)
         .padding(.trailing, 4)
         .padding(.vertical, 6)
+        .opacity(MenuStore.shared.hides(track) ? 0.4 : 1)
     }
 }

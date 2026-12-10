@@ -212,6 +212,10 @@ pub struct LyricLine {
     pub words: Vec<LyricWord>,
     pub background: Vec<LyricWord>,
     pub align_end: bool,
+    #[uniffi(default = None)]
+    pub translation: Option<String>,
+    #[uniffi(default = None)]
+    pub romanized: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -219,6 +223,10 @@ pub struct Lyrics {
     pub synced: Option<Vec<LyricLine>>,
     pub plain: Option<String>,
     pub instrumental: bool,
+    #[uniffi(default)]
+    pub plain_lines: Vec<LyricLine>,
+    #[uniffi(default = None)]
+    pub source: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]

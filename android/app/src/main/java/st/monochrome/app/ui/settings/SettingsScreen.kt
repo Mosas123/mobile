@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +56,7 @@ import st.monochrome.app.data.StreamQuality
 import st.monochrome.app.data.detail
 import st.monochrome.app.data.formatBytes
 import st.monochrome.app.data.label
+import st.monochrome.app.ui.HomeSettingsRoute
 import st.monochrome.app.ui.LocalMono
 import st.monochrome.app.ui.components.Artwork
 import st.monochrome.app.ui.components.MonoTextField
@@ -71,10 +73,12 @@ fun SettingsScreen(contentPadding: PaddingValues) {
     val user by mono.container.account.user.collectAsStateWithLifecycle()
     val profile by mono.container.account.profile.collectAsStateWithLifecycle()
     var cacheBytes by remember { mutableLongStateOf(-1L) }
+    var scrobbling by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         cacheBytes = withContext(Dispatchers.IO) { mono.container.audioCache.cacheSpace }
     }
+    if (scrobbling) return ScrobblingScreen(contentPadding) { scrobbling = false }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(contentPadding)) {
         Row(Modifier.statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -103,6 +107,12 @@ fun SettingsScreen(contentPadding: PaddingValues) {
                     color = Mono.Muted,
                 )
             }
+        }
+        Divider()
+        Group("Display")
+        Column(Modifier.fillMaxWidth().clickable { mono.openAppearance() }.padding(horizontal = 20.dp, vertical = 10.dp)) {
+            Text("Appearance", style = MaterialTheme.typography.titleMedium)
+            Text("Theme, colors and text size", style = MaterialTheme.typography.bodyMedium, color = Mono.Muted)
         }
         Divider()
         Group("Streaming quality")
@@ -144,6 +154,32 @@ fun SettingsScreen(contentPadding: PaddingValues) {
                 colors = monoSwitchColors(),
             )
         }
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = mono.openPlaybackSettings).padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Speed, crossfade & volume", style = MaterialTheme.typography.titleMedium)
+                Text("Playback speed, gapless, crossfade and ReplayGain", style = MaterialTheme.typography.bodyMedium, color = Mono.Muted)
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().clickable { mono.navigate(HomeSettingsRoute) }.padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Home page", style = MaterialTheme.typography.titleMedium)
+                Text("Choose what shows on Home", style = MaterialTheme.typography.bodyMedium, color = Mono.Muted)
+            }
+        }
+        AudioEffectsRow()
+        Row(Modifier.fillMaxWidth().clickable { scrobbling = true }.padding(horizontal = 20.dp, vertical = 10.dp)) {
+            Column {
+                Text("Scrobbling", style = MaterialTheme.typography.titleMedium)
+                Text("Last.fm, ListenBrainz, Libre.fm and more", style = MaterialTheme.typography.bodyMedium, color = Mono.Muted)
+            }
+        }
+        OfflineModeRow()
         Divider()
         Group("Downloads")
         val downloadQuality = downloads.settings.quality
@@ -184,6 +220,7 @@ fun SettingsScreen(contentPadding: PaddingValues) {
             color = Mono.Faint,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
         )
+        RemoveDownloadsRow()
         Divider()
         Group("Storage")
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -210,8 +247,15 @@ fun SettingsScreen(contentPadding: PaddingValues) {
                 }.padding(8.dp),
             )
         }
+        DataLinkRow()
         Divider()
         Group("Advanced")
+        Row(Modifier.fillMaxWidth().clickable(onClick = mono.openBlocked).padding(horizontal = 20.dp, vertical = 12.dp)) {
+            Column {
+                Text("Blocked content", style = MaterialTheme.typography.titleMedium)
+                Text("Manage blocked artists, albums and tracks", style = MaterialTheme.typography.bodyMedium, color = Mono.Muted)
+            }
+        }
         ApiRow()
         Divider()
         Group("About")

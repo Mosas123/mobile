@@ -40,6 +40,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -67,7 +68,7 @@ private sealed interface QueueItem {
     data class Hint(override val key: String, val text: String) : QueueItem
 }
 
-private fun buildItems(upcoming: List<QueueEntry>, autoplay: Boolean, shuffle: Boolean): List<QueueItem> {
+private fun buildItems(upcoming: List<QueueEntry>, autoplay: Boolean, shuffle: Boolean, radio: String? = null, loading: Boolean = false): List<QueueItem> {
     val out = ArrayList<QueueItem>()
     var last: Pair<QueueSource, String?>? = null
     upcoming.forEach { e ->
@@ -76,14 +77,15 @@ private fun buildItems(upcoming: List<QueueEntry>, autoplay: Boolean, shuffle: B
             val title = when (e.source) {
                 QueueSource.Queue -> "Next in queue"
                 QueueSource.Context -> e.from?.let { "Next from $it" } ?: if (shuffle) "Up next · Shuffling" else "Up next"
-                QueueSource.Auto -> "Autoplay"
+                QueueSource.Auto -> radio ?: "Autoplay"
             }
             out.add(QueueItem.Header("h-${out.size}-${e.source}", title, e.source))
             last = group
         }
         out.add(QueueItem.Song(e))
     }
-    if (upcoming.none { it.source == QueueSource.Auto }) {
+    if (loading) out.add(QueueItem.Hint("radio-loading", "Finding more songs for you..."))
+    if (radio == null && upcoming.none { it.source == QueueSource.Auto }) {
         out.add(QueueItem.Header("h-auto", "Autoplay", QueueSource.Auto))
         if (!autoplay) out.add(QueueItem.Hint("hint-auto", "Turn on to keep the music going with similar songs when your queue ends."))
     }
@@ -95,7 +97,9 @@ fun QueuePanel(modifier: Modifier = Modifier) {
     val mono = LocalMono.current
     val state by mono.player.state.collectAsStateWithLifecycle()
     val lib by mono.library.state.collectAsStateWithLifecycle()
-    val items = remember(state.upcoming, lib.autoplay, state.shuffle) { buildItems(state.upcoming, lib.autoplay, state.shuffle) }
+    val radio by mono.container.radio.state.collectAsStateWithLifecycle()
+    val radioLoading by mono.container.radio.loading.collectAsStateWithLifecycle()
+    val items = remember(state.upcoming, lib.autoplay, state.shuffle, radio, radioLoading) { buildItems(state.upcoming, lib.autoplay, state.shuffle, radio?.name, radioLoading) }
 
     var draggingKey by remember { mutableStateOf<String?>(null) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
@@ -119,11 +123,13 @@ fun QueuePanel(modifier: Modifier = Modifier) {
     }
 
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+        item(key = "queue-actions") { QueueActions() }
         items(items, key = { it.key }) { item ->
             when (item) {
                 is QueueItem.Header -> SectionHeader(
                     item,
                     autoplay = lib.autoplay,
+                    radio = radio != null,
                     onAutoplay = mono.player::setAutoplay,
                     onClear = mono.player::clearQueue,
                     modifier = Modifier.animateItem(),
@@ -182,6 +188,7 @@ fun QueuePanel(modifier: Modifier = Modifier) {
 private fun SectionHeader(
     header: QueueItem.Header,
     autoplay: Boolean,
+    radio: Boolean,
     onAutoplay: (Boolean) -> Unit,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
@@ -197,14 +204,14 @@ private fun SectionHeader(
         Column(Modifier.weight(1f)) {
             Text(header.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (header.source == QueueSource.Auto) Text(
-                "Similar to what you're playing",
+                if (radio) "Infinite radio" else "Similar to what you're playing",
                 style = MaterialTheme.typography.bodySmall,
                 color = Color.White.copy(alpha = 0.55f),
             )
         }
         when (header.source) {
             QueueSource.Queue -> TextButton(onClick = onClear) { Text("Clear", color = Color.White.copy(alpha = 0.8f)) }
-            QueueSource.Auto -> Switch(
+            QueueSource.Auto -> if (!radio) Switch(
                 checked = autoplay,
                 onCheckedChange = onAutoplay,
                 colors = monoSwitchColors(),
@@ -241,7 +248,8 @@ private fun SwipeRow(
             Modifier.fillMaxWidth()
                 .background(Color(0xFF121212).copy(alpha = 0.0f + 0.95f * lifted))
                 .clickable(onClick = onClick)
-                .padding(start = 24.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                .padding(start = 24.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
+                .alpha(if (LocalMono.current.container.menu.blocked.collectAsStateWithLifecycle().value.hides(track)) 0.4f else 1f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Artwork(track.artwork, Modifier.size(46.dp), radius = 4.dp)

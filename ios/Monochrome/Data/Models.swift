@@ -116,12 +116,16 @@ struct LyricLine: Hashable, Sendable {
     var words: [LyricWord] = []
     var background: [LyricWord] = []
     var alignEnd: Bool = false
+    var translation: String? = nil
+    var romanized: String? = nil
 }
 
 struct Lyrics: Sendable {
     var synced: [LyricLine]?
     var plain: String?
     var instrumental: Bool = false
+    var plainLines: [LyricLine] = []
+    var source: String? = nil
     var wordSynced: Bool { synced?.contains { !$0.words.isEmpty } ?? false }
 }
 
@@ -216,6 +220,12 @@ struct Profile: Codable, Hashable, Sendable {
     var avatarUrl: String?
     var about: String?
     var website: String?
+    var banner: String? = nil
+    var status: String? = nil
+    var lastfmUsername: String? = nil
+    var favoriteAlbums: [FavoriteAlbum] = []
+    var publicPlaylists = true
+    var publicLastfm = true
 }
 
 enum MonoError: LocalizedError, Sendable {

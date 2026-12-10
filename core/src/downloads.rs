@@ -191,6 +191,14 @@ impl DownloadIndex {
         }
         let _ = std::fs::remove_file(self.part(&item.track.id));
     }
+
+    pub(crate) fn items(&self) -> Vec<DownloadItem> {
+        self.store.get().items.clone()
+    }
+
+    pub(crate) fn observe_items(&self, f: impl Fn(&[DownloadItem], &[DownloadItem]) + Send + Sync + 'static) {
+        self.store.observe(Box::new(move |a, b| f(&a.items, &b.items)));
+    }
 }
 
 struct Done {

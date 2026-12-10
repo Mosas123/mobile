@@ -167,7 +167,15 @@ protocol MonoData: AnyObject, Sendable {
     func album(_ id: String) async throws -> AlbumPage
     func artist(_ id: String) async throws -> ArtistPage
     func lyrics(for track: Track) async -> Lyrics
+    func translatedLyrics(for track: Track) async -> Lyrics
+    func romanizedLyrics(for track: Track) async -> Lyrics
+    func lyricsOffset(trackId: String) -> Int64
+    func setLyricsOffset(_ ms: Int64, trackId: String)
+    func exportLyrics(for track: Track, lrc: Bool) -> (filename: String, content: String)?
     func similar(to seeds: [Track], excluding: Set<String>, limit: Int) async -> [Track]
+    func radioBatch(seeds: [Track], queue: [String], limit: Int) async -> [Track]
+    func radioSeeds(kind: ItemKind, id: String) async throws -> [Track]
+    func mix(_ id: String, title: String?, subtitle: String?) async throws -> MixPage
     func publicPlaylist(_ id: String) async throws -> UserPlaylist
 
     func resolveStream(trackId: String, quality: StreamQuality) async throws -> StreamInfo
@@ -202,6 +210,10 @@ protocol MonoData: AnyObject, Sendable {
     func signOut() async
     func updateProfile(_ fields: [String: String]) async throws
     func usernameTaken(_ username: String) async throws -> Bool
+    func saveProfile(_ profile: Profile) async throws
+    func publicProfile(_ username: String) async throws -> PublicProfile?
+    func lastfmStats(_ username: String) async -> LastfmStats
+    func lastfmTarget(_ kind: LastfmKind, name: String, artist: String?) async throws -> LastfmTarget
 
     func setSaved(_ item: ItemRef, saved: Bool)
 

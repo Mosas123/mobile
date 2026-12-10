@@ -696,6 +696,12 @@ impl CloudSync {
         self.pull_locked(&mut i).await
     }
 
+    pub(crate) async fn forget(&self) {
+        let mut i = self.inner.lock().await;
+        i.meta = SyncMeta::default();
+        self.save_meta(&i.meta);
+    }
+
     async fn push(&self) {
         let mut i = self.inner.lock().await;
         if self.account.user_id().is_none() || self.blocked.load(Ordering::SeqCst) {

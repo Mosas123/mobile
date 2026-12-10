@@ -21,11 +21,19 @@ import st.monochrome.app.data.CatalogApi
 import st.monochrome.app.data.CloudSync
 import st.monochrome.app.data.CoreBridge
 import st.monochrome.app.data.Downloads
+import st.monochrome.app.data.Exporter
 import st.monochrome.app.data.HomeFeed
+import st.monochrome.app.data.HomePrefs
 import st.monochrome.app.data.Library
 import st.monochrome.app.data.LyricsApi
+import st.monochrome.app.data.Menu
+import st.monochrome.app.data.Pages
+import st.monochrome.app.data.Offline
 import st.monochrome.app.data.PlaybackSession
+import st.monochrome.app.data.PlaylistIO
 import st.monochrome.app.data.Playlists
+import st.monochrome.app.data.Radio
+import st.monochrome.app.data.Profiles
 import st.monochrome.app.data.Recommendations
 import st.monochrome.app.data.StreamResolver
 import st.monochrome.app.data.createCore
@@ -43,7 +51,7 @@ class AppContainer(private val context: Context) {
         .build()
 
     private val bridge = CoreBridge()
-    private val core = createCore(context, USER_AGENT, bridge)
+    val core = createCore(context, USER_AGENT, bridge)
 
     val apiRoot: StateFlow<String> = bridge.apiRoot
     val catalog = CatalogApi(core.catalog())
@@ -52,11 +60,19 @@ class AppContainer(private val context: Context) {
     val lyrics = LyricsApi(core.lyrics())
     val library = Library(core.library(), bridge.library.flow)
     val recommendations = Recommendations(core.recommendations())
+    val radio = Radio(core)
     val account = Account(core.account(), bridge.user, bridge.profile, bridge.messages, bridge.authEvents)
+    val profiles = Profiles(core.account(), core)
     val playlists = Playlists(core.playlists(), bridge.playlists.flow)
     val sync = CloudSync(core.sync(), bridge.sync)
     val home = HomeFeed(core.home(), bridge)
     val downloads = Downloads(core.downloads(), bridge.downloads.flow, bridge.progress)
+    val menu = Menu(core)
+    val pages = Pages(core)
+    val homePrefs = HomePrefs(context)
+    val playlistIO = PlaylistIO(core)
+    val offline = Offline(context, downloads)
+    val exporter = Exporter(context, core)
 
     init {
         CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {

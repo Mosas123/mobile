@@ -13,16 +13,17 @@ extension Color {
 }
 
 enum Mono {
-    static let black = Color(hex: 0x000000)
-    static let surface = Color(hex: 0x0C0C0C)
-    static let raised = Color(hex: 0x151515)
-    static let elevated = Color(hex: 0x1E1E1E)
-    static let line = Color(hex: 0x262626)
-    static let text = Color(hex: 0xF5F5F5)
-    static let muted = Color(hex: 0x9B9B9B)
-    static let faint = Color(hex: 0x5E5E5E)
-    static let defaultAccent = Color(hex: 0xBDBDBD)
-    static let error = Color(hex: 0xFF6B6B)
+    static var black: Color { Appearance.shared.colors.black }
+    static var surface: Color { Appearance.shared.colors.surface }
+    static var raised: Color { Appearance.shared.colors.raised }
+    static var elevated: Color { Appearance.shared.colors.elevated }
+    static var line: Color { Appearance.shared.colors.line }
+    static var text: Color { Appearance.shared.colors.text }
+    static var muted: Color { Appearance.shared.colors.muted }
+    static var faint: Color { Appearance.shared.colors.faint }
+    static var defaultAccent: Color { Appearance.shared.colors.accent }
+    static var error: Color { Appearance.shared.colors.error }
+    static var onText: Color { Appearance.shared.colors.onText }
 }
 
 struct MonoTextStyle: Sendable {
@@ -31,8 +32,8 @@ struct MonoTextStyle: Sendable {
     let tracking: CGFloat
     let lineHeight: CGFloat
 
-    var font: Font { .system(size: size, weight: weight) }
-    var lineSpacing: CGFloat { max(0, lineHeight - size * 1.19) }
+    var font: Font { .system(size: size * Appearance.shared.fontScale, weight: weight) }
+    var lineSpacing: CGFloat { max(0, lineHeight - size * 1.19) * Appearance.shared.fontScale }
 
     static let displayLarge = MonoTextStyle(size: 44, weight: .black, tracking: -1.6, lineHeight: 46)
     static let displayMedium = MonoTextStyle(size: 36, weight: .black, tracking: -1.2, lineHeight: 40)

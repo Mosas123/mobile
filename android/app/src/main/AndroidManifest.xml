@@ -18,6 +18,10 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Monochrome.Splash">
 
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -33,11 +37,33 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="monochrome" android:host="auth-callback" />
             </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="monochrome.st" />
+                <data android:pathPrefix="/album/" />
+                <data android:pathPrefix="/artist/" />
+                <data android:pathPrefix="/track/" />
+                <data android:pathPrefix="/playlist/" />
+                <data android:pathPrefix="/userplaylist/" />
+                <data android:pathPrefix="/mix/" />
+                <data android:pathPrefix="/user/" />
+            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="monochrome.st" android:pathPrefix="/userplaylist/" />
+                <data android:scheme="monochrome" />
+                <data android:host="album" />
+                <data android:host="artist" />
+                <data android:host="track" />
+                <data android:host="playlist" />
+                <data android:host="userplaylist" />
+                <data android:host="mix" />
+                <data android:host="user" />
+                <data android:host="scrobble-callback" />
             </intent-filter>
         </activity>
 
@@ -47,6 +73,8 @@
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>
                 <action android:name="androidx.media3.session.MediaSessionService" />
+                <action android:name="androidx.media3.session.MediaLibraryService" />
+                <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
         <service

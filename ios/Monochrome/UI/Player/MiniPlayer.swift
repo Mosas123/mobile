@@ -15,10 +15,10 @@ struct MiniPlayer: View {
                         .padding(.trailing, 12)
                     ZStack(alignment: .leading) {
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(track.title).mono(.titleSmall).foregroundStyle(Mono.text).lineLimit(1)
+                            Text(track.title).mono(.titleSmall).foregroundStyle(.white).lineLimit(1)
                             Text(player.error ?? track.artistLine)
                                 .mono(.bodySmall)
-                                .foregroundStyle(player.error != nil ? Mono.error : Mono.text.opacity(0.7))
+                                .foregroundStyle(player.error != nil ? Mono.error : .white.opacity(0.7))
                                 .lineLimit(1)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)

@@ -9,6 +9,8 @@ import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,6 +23,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import st.monochrome.app.data.Track
 import st.monochrome.app.data.active
 import st.monochrome.app.data.byId
+import st.monochrome.app.data.done
 import st.monochrome.app.data.summaryOf
 import st.monochrome.app.ui.LocalMono
 import st.monochrome.app.ui.theme.LocalAccent
@@ -73,5 +76,11 @@ fun DownloadButton(tracks: List<Track>, name: String, modifier: Modifier = Modif
         },
         onDismiss = { confirm = false },
         destructive = true,
+        extra = {
+            TextButton(onClick = {
+                confirm = false
+                mono.container.exporter.request(playable.map { it.id }.filter { state.byId[it]?.done == true }, true)
+            }) { Text("Export to folder", color = Mono.Text) }
+        },
     )
 }

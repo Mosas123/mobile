@@ -67,7 +67,10 @@ final class LibraryStore {
     func isSaved(album id: String) -> Bool { state.albums.contains { $0.value.id == id } }
     func isFollowing(_ id: String) -> Bool { state.artists.contains { $0.value.id == id } }
 
-    func toggleLike(_ track: Track) { run(.toggleLike(track)) }
+    func toggleLike(_ track: Track) {
+        ScrobbleHook.shared.liked(track, !isLiked(track.id))
+        run(.toggleLike(track))
+    }
     func toggleAlbum(_ album: Album) { run(.toggleAlbum(album)) }
     func toggleArtist(_ artist: Artist) { run(.toggleArtist(artist)) }
     func recordPlay(_ track: Track) { run(.recordPlay(track)) }

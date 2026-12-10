@@ -10,18 +10,23 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ArrowCircleDown
+import androidx.compose.material.icons.rounded.AutoAwesomeMotion
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -45,11 +50,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
+import st.monochrome.app.data.Radio as RadioApi
 import st.monochrome.app.data.Track
 import st.monochrome.app.data.artistLine
 import st.monochrome.app.data.byId
 import st.monochrome.app.data.likedIds
 import st.monochrome.app.ui.LocalMono
+import st.monochrome.app.ui.mix.startRadio
 import st.monochrome.app.ui.theme.Mono
 import st.monochrome.core.DownloadState
 
@@ -77,8 +84,8 @@ fun TrackMenuSheet(track: Track, onDismiss: () -> Unit) {
         containerColor = Mono.Raised,
         dragHandle = null,
     ) {
-        Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp)) {
-            Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
+            Row(Modifier.clickable { act { mono.openTrack(track.id) } }.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
                 Artwork(track.artwork, Modifier.size(52.dp), radius = 4.dp)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
@@ -120,12 +127,17 @@ fun TrackMenuSheet(track: Track, onDismiss: () -> Unit) {
                     act { mono.download(listOf(track)) }
                 }
             }
+            if (track.playable && download?.state == DownloadState.COMPLETED) MenuItem(Icons.Rounded.FileDownload, "Export to folder") {
+                act { mono.container.exporter.request(listOf(track.id), false) }
+            }
             MenuItem(Icons.AutoMirrored.Rounded.QueueMusic, "Play next") {
                 act { mono.player.playNext(track); mono.toast("Playing next") }
             }
             MenuItem(Icons.AutoMirrored.Rounded.PlaylistAdd, "Add to queue") {
                 act { mono.player.addToQueue(track); mono.toast("Added to queue") }
             }
+            if (track.playable) MenuItem(Icons.Rounded.Radio, "Start radio") { act { mono.startRadio(listOf(track), track.title, "track") } }
+            if (track.playable) MenuItem(Icons.Rounded.AutoAwesomeMotion, "Start mix") { act { mono.openMix(RadioApi.trackMix(track.id)) } }
             if (track.albumId != null) MenuItem(Icons.Rounded.Album, "Go to album") { act { mono.openAlbumOf(track) } }
             if (track.artists.any { it.id.isNotEmpty() }) MenuItem(Icons.Rounded.Person, "Go to artist") { act { mono.openArtistOf(track) } }
             MenuItem(Icons.Rounded.Share, "Share") {
@@ -137,6 +149,7 @@ fun TrackMenuSheet(track: Track, onDismiss: () -> Unit) {
                     context.startActivity(android.content.Intent.createChooser(send, null))
                 }
             }
+            TrackMenuExtras(track, onDismiss)
         }
     }
 }

@@ -1,5 +1,9 @@
 package st.monochrome.app.ui.player
 
+import android.content.Context
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -23,6 +27,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -33,7 +38,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,7 +60,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
@@ -57,9 +73,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -67,10 +87,13 @@ import st.monochrome.app.data.LyricLine
 import st.monochrome.app.data.LyricWord
 import st.monochrome.app.data.Lyrics
 import st.monochrome.app.data.Track
+import st.monochrome.app.data.artistLine
 import st.monochrome.app.ui.LocalMono
-import st.monochrome.app.ui.components.Loadable
 import st.monochrome.app.ui.components.LoadingState
 import st.monochrome.app.ui.components.MessageState
+import st.monochrome.app.ui.theme.Mono
+import st.monochrome.core.LyricsExport
+import java.util.Locale
 import kotlin.math.abs
 
 private val Dim = Color.White.copy(alpha = 0.34f)
@@ -87,29 +110,178 @@ private sealed interface Entry {
 @Composable
 fun LyricsPanel(track: Track, modifier: Modifier = Modifier) {
     val mono = LocalMono.current
-    val lyrics by produceState(mono.container.lyrics.peek(track)?.let { Loadable.Ready(it) } ?: Loadable.Loading, track.id) {
-        if (value !is Loadable.Ready) value = Loadable.Ready(mono.container.lyrics.get(track))
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("lyrics", Context.MODE_PRIVATE) }
+    var romanize by remember { mutableStateOf(prefs.getBoolean("lyrics-romanize", false)) }
+    var translate by remember { mutableStateOf(prefs.getBoolean("lyrics-translate", false)) }
+    var romaji by remember { mutableStateOf(prefs.getBoolean("lyricsRomajiMode", false)) }
+    var offset by remember(track.id) { mutableLongStateOf(mono.container.lyrics.offset(track.id)) }
+    var lyrics by remember(track.id) { mutableStateOf(mono.container.lyrics.peek(track)) }
+    var pending by remember { mutableStateOf<LyricsExport?>(null) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        val file = pending
+        pending = null
+        if (uri != null && file != null) runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(file.content.toByteArray()) } }
+    }
+    LaunchedEffect(track.id) { if (lyrics == null) lyrics = mono.container.lyrics.get(track) }
+    val loaded = lyrics != null
+    LaunchedEffect(track.id, loaded, romanize) {
+        val l = lyrics ?: return@LaunchedEffect
+        if (romanize && l.allLines().any { it.romanized == null && !isLatin(it.text) }) lyrics = mono.container.lyrics.romanize(track)
+    }
+    LaunchedEffect(track.id, loaded, translate) {
+        val l = lyrics ?: return@LaunchedEffect
+        if (translate && l.allLines().any { it.translation == null }) lyrics = mono.container.lyrics.translate(track)
+    }
+    fun setPref(key: String, on: Boolean) = prefs.edit().putBoolean(key, on).apply()
+    fun setOffset(ms: Long) {
+        offset = ms
+        mono.container.lyrics.setOffset(track.id, ms)
+    }
+    fun export(lrc: Boolean, file: Boolean) {
+        val e = mono.container.lyrics.export(track, lrc) ?: return
+        if (file) {
+            pending = e
+            save.launch(e.filename)
+        } else {
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, e.filename)
+                putExtra(Intent.EXTRA_TITLE, e.filename)
+                putExtra(Intent.EXTRA_TEXT, e.content)
+            }
+            context.startActivity(Intent.createChooser(send, null))
+        }
     }
     Box(modifier.fillMaxSize()) {
-        when (val l = lyrics) {
-            Loadable.Loading -> LoadingState()
-            is Loadable.Failed -> {}
-            is Loadable.Ready -> {
-                val v = l.value
+        when (val v = lyrics) {
+            null -> LoadingState()
+            else -> {
+                val synced = v.synced
+                val plainLines = remember(v.plainLines, romaji) { display(v.plainLines, romaji) }
                 when {
-                    v.synced != null -> SyncedLyrics(track.id, v.synced)
-                    v.plain != null -> Text(
-                        v.plain,
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold, lineHeight = 36.sp),
-                        color = Color.White.copy(alpha = 0.85f),
-                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp, vertical = 24.dp),
-                    )
+                    synced != null -> {
+                        val lines = remember(synced, romaji) { display(synced, romaji) }
+                        SyncedLyrics(track.id, lines, v.source ?: "lrc.red", offset, romanize, translate)
+                    }
+                    v.plain != null -> Column(
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 28.dp, end = 28.dp, top = 64.dp, bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        if (plainLines.isEmpty()) {
+                            Text(v.plain, style = PlainStyle, color = Color.White.copy(alpha = 0.85f))
+                        } else {
+                            plainLines.forEach { line ->
+                                Column {
+                                    Text(line.text, style = PlainStyle, color = Color.White.copy(alpha = 0.85f))
+                                    Sublines(line, romanize, translate)
+                                }
+                            }
+                        }
+                        v.source?.let {
+                            Text("Lyrics from $it", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.4f), modifier = Modifier.padding(top = 14.dp))
+                        }
+                    }
                     v.instrumental -> MessageState("Instrumental", "Sit back and enjoy.", icon = Icons.Rounded.Lyrics)
-                    else -> MessageState("No lyrics for this song", "lrc.red doesn't have this one yet.", icon = Icons.Rounded.Lyrics)
+                    else -> MessageState("No lyrics for this song", "lrc.red and LRCLIB don't have this one yet.", icon = Icons.Rounded.Lyrics)
+                }
+                if (synced != null || v.plain != null) {
+                    val japanese = remember(v, track.id) { Romaji.available && (Romaji.hasJapanese(track.title) || Romaji.hasJapanese(track.artistLine) || v.allLines().any { Romaji.hasJapanese(it.text) }) }
+                    Row(
+                        Modifier.align(Alignment.TopEnd).padding(horizontal = 20.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Chip("Romanization", romanize) { romanize = !romanize; setPref("lyrics-romanize", romanize) }
+                        Chip("Translate to English", translate) { translate = !translate; setPref("lyrics-translate", translate) }
+                        Box {
+                            var menu by remember { mutableStateOf(false) }
+                            Box(
+                                Modifier.size(34.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.12f)).clickable { menu = true },
+                                contentAlignment = Alignment.Center,
+                            ) { Icon(Icons.Rounded.MoreHoriz, "Lyrics options", tint = Color.White.copy(alpha = 0.85f)) }
+                            DropdownMenu(menu, onDismissRequest = { menu = false }, containerColor = Mono.Raised) {
+                                if (synced != null) {
+                                    Text(
+                                        "Sync offset ${String.format(Locale.US, "%+.1fs", offset / 1000.0)}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Mono.Muted,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                    )
+                                    MenuRow(Icons.Rounded.Remove, "Lyrics earlier (−0.5s)") { setOffset(offset - 500) }
+                                    MenuRow(Icons.Rounded.Add, "Lyrics later (+0.5s)") { setOffset(offset + 500) }
+                                    MenuRow(Icons.Rounded.Refresh, "Reset offset", enabled = offset != 0L) { setOffset(0) }
+                                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                                }
+                                if (japanese) {
+                                    DropdownMenuItem(
+                                        text = { Text("Romaji lyrics") },
+                                        leadingIcon = { Icon(Icons.Rounded.Translate, null, tint = Mono.Muted) },
+                                        trailingIcon = { Checkbox(romaji, onCheckedChange = null) },
+                                        onClick = { romaji = !romaji; setPref("lyricsRomajiMode", romaji) },
+                                    )
+                                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                                }
+                                if (synced != null) {
+                                    MenuRow(Icons.Rounded.Share, "Share LRC") { menu = false; export(lrc = true, file = false) }
+                                    MenuRow(Icons.Rounded.Download, "Save LRC file") { menu = false; export(lrc = true, file = true) }
+                                }
+                                MenuRow(Icons.Rounded.Share, "Share text") { menu = false; export(lrc = false, file = false) }
+                                MenuRow(Icons.Rounded.Download, "Save text file") { menu = false; export(lrc = false, file = true) }
+                            }
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+private val PlainStyle = TextStyle(fontSize = 22.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold)
+private val SubStyle = TextStyle(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium)
+
+private fun Lyrics.allLines(): List<LyricLine> = synced.orEmpty() + plainLines
+
+private fun isLatin(s: String) = s.all { it.code <= 0x024F }
+
+private fun display(lines: List<LyricLine>, romaji: Boolean): List<LyricLine> {
+    if (!romaji || !Romaji.available) return lines
+    return lines.map { line ->
+        if (!Romaji.hasJapanese(line.text) && line.background.none { Romaji.hasJapanese(it.text) }) return@map line
+        val text = Romaji.convert(line.text)
+        val words = if (line.words.isNotEmpty() && text != line.text) listOf(LyricWord(line.words.first().startMs, line.words.last().endMs, text)) else line.words
+        val bg = line.background.map { w -> w.copy(text = Romaji.convert(w.text) + if (w.text.endsWith(" ")) " " else "") }
+        line.copy(text = text, words = words, background = bg)
+    }
+}
+
+@Composable
+private fun Chip(title: String, on: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.height(34.dp).clip(CircleShape).background(if (on) Color.White else Color.White.copy(alpha = 0.12f)).clickable(onClick = onClick).padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(title, style = MaterialTheme.typography.labelLarge, color = if (on) Color.Black else Color.White.copy(alpha = 0.85f))
+    }
+}
+
+@Composable
+private fun MenuRow(icon: ImageVector, title: String, enabled: Boolean = true, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(title) },
+        leadingIcon = { Icon(icon, null, tint = Mono.Muted) },
+        enabled = enabled,
+        onClick = onClick,
+    )
+}
+
+@Composable
+private fun Sublines(line: LyricLine, romanize: Boolean, translate: Boolean, end: Boolean = false) {
+    val align = if (end) TextAlign.End else TextAlign.Start
+    val r = line.romanized
+    if (romanize && r != null && r != line.text) Text(r, style = SubStyle, color = Color.White.copy(alpha = 0.6f), textAlign = align, modifier = Modifier.padding(top = 4.dp))
+    val t = line.translation
+    if (translate && t != null && t != line.text) Text(t, style = SubStyle.copy(fontStyle = FontStyle.Italic), color = Color.White.copy(alpha = 0.5f), textAlign = align, modifier = Modifier.padding(top = 4.dp))
 }
 
 private fun buildEntries(lines: List<LyricLine>): List<Entry> {
@@ -125,25 +297,25 @@ private fun buildEntries(lines: List<LyricLine>): List<Entry> {
 }
 
 @Composable
-private fun rememberSmoothPosition(): MutableLongState {
+private fun rememberSmoothPosition(offset: Long): MutableLongState {
     val mono = LocalMono.current
     val state by mono.player.state.collectAsStateWithLifecycle()
-    val pos = remember { mutableLongStateOf(mono.player.positionNow()) }
-    LaunchedEffect(state.isPlaying) {
-        pos.longValue = mono.player.positionNow()
+    val pos = remember { mutableLongStateOf(mono.player.positionNow() - offset) }
+    LaunchedEffect(state.isPlaying, offset) {
+        pos.longValue = mono.player.positionNow() - offset
         if (!state.isPlaying) return@LaunchedEffect
-        while (true) withFrameMillis { pos.longValue = mono.player.positionNow() }
+        while (true) withFrameMillis { pos.longValue = mono.player.positionNow() - offset }
     }
     val coarse by mono.player.position.collectAsStateWithLifecycle(pos.longValue)
-    LaunchedEffect(coarse) { if (!state.isPlaying) pos.longValue = coarse }
+    LaunchedEffect(coarse, offset) { if (!state.isPlaying) pos.longValue = coarse - offset }
     return pos
 }
 
 @Composable
-private fun SyncedLyrics(key: String, lines: List<LyricLine>) {
+private fun SyncedLyrics(key: String, lines: List<LyricLine>, source: String, offset: Long, romanize: Boolean, translate: Boolean) {
     val mono = LocalMono.current
     val entries = remember(lines) { buildEntries(lines) }
-    val smooth = rememberSmoothPosition()
+    val smooth = rememberSmoothPosition(offset)
     val active by remember(entries) {
         derivedStateOf {
             val p = smooth.longValue + 120
@@ -187,7 +359,7 @@ private fun SyncedLyrics(key: String, lines: List<LyricLine>) {
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 24.dp, bottom = with(density) { 360.dp }),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 56.dp, bottom = with(density) { 360.dp }),
     ) {
         itemsIndexed(entries, key = { i, e -> "$i-${e.start}" }) { i, entry ->
             val distance = if (active < 0) i + 1 else abs(i - active)
@@ -199,13 +371,15 @@ private fun SyncedLyrics(key: String, lines: List<LyricLine>) {
                     distance = if (userScrolling) 0 else distance,
                     wordSynced = wordSynced,
                     smooth = smooth,
-                    onClick = { mono.player.seekTo(entry.start) },
+                    romanize = romanize,
+                    translate = translate,
+                    onClick = { mono.player.seekTo((entry.start + offset).coerceAtLeast(0)) },
                 )
             }
         }
         item {
             Text(
-                "Lyrics from lrc.red",
+                "Lyrics from $source",
                 style = MaterialTheme.typography.labelMedium,
                 color = Color.White.copy(alpha = 0.4f),
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 28.dp),
@@ -224,6 +398,8 @@ private fun LineItem(
     distance: Int,
     wordSynced: Boolean,
     smooth: MutableLongState,
+    romanize: Boolean,
+    translate: Boolean,
     onClick: () -> Unit,
 ) {
     val line = entry.line
@@ -255,6 +431,7 @@ private fun LineItem(
         if (line.background.isNotEmpty()) {
             Box(Modifier.padding(top = 6.dp)) { Words(line.background, BgStyle, line.alignEnd, showLit, { lit.value * 0.85f }, smooth) }
         }
+        Sublines(line, romanize, translate, line.alignEnd)
     }
 }
 

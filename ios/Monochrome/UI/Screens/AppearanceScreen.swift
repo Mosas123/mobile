@@ -1,0 +1,134 @@
+import SwiftUI
+
+struct AppearanceScreen: View {
+    @Environment(AppModel.self) private var model
+    @Environment(PlayerEngine.self) private var player
+    @Environment(\.dismiss) private var dismiss
+    private let columns = [GridItem(.adaptive(minimum: 96), spacing: 12)]
+
+    var body: some View {
+        @Bindable var appearance = Appearance.shared
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 4) {
+                    IconButton(icon: "chevron.left", size: 18, frame: 44) { dismiss() }
+                    Text("Appearance").mono(.titleLarge).foregroundStyle(Mono.text)
+                    Spacer()
+                }
+                .padding(.horizontal, 4)
+                .padding(.vertical, 4)
+                title("Theme")
+                LazyVGrid(columns: columns, spacing: 14) {
+                    ForEach(appearance.themes) { t in
+                        ThemeTile(theme: t, selected: appearance.theme == t.id) {
+                            withAnimation(.easeInOut(duration: 0.25)) { appearance.theme = t.id }
+                            refreshAccent()
+                        }
+                    }
+                }
+                .padding(.horizontal, 20)
+                divider()
+                title("Colors")
+                row("Dynamic colors", "Tint the player and pages with colors from the artwork", isOn: Binding(get: { appearance.dynamicColors }, set: { appearance.dynamicColors = $0; refreshAccent() }))
+                divider()
+                title("Text size")
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text("Font size").mono(.titleMedium).foregroundStyle(Mono.text)
+                        Spacer()
+                        Text("\(Int((appearance.fontScale * 100).rounded()))%").mono(.labelLarge).foregroundStyle(Mono.muted).monospacedDigit()
+                    }
+                    HStack(spacing: 12) {
+                        Text("A").font(.system(size: 13, weight: .semibold)).foregroundStyle(Mono.muted)
+                        Slider(value: $appearance.fontScale, in: Appearance.fontScales, step: 0.05)
+                            .tint(Mono.text)
+                            .accessibilityLabel("Font size")
+                        Text("A").font(.system(size: 22, weight: .semibold)).foregroundStyle(Mono.muted)
+                    }
+                    Text("Songs, albums and playlists will look like this.").mono(.bodyMedium).foregroundStyle(Mono.muted)
+                    if appearance.fontScale != 1 {
+                        Button("Reset to 100%") { appearance.fontScale = 1 }
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Mono.text)
+                    }
+                }
+                .padding(.horizontal, 20)
+                divider()
+                title("Player")
+                row("Square album cover", "Show the cover without rounded corners in the full player", isOn: $appearance.squareCover)
+                Color.clear.frame(height: 24)
+            }
+        }
+        .background(Mono.black)
+        .hideNavBar()
+    }
+
+    private func refreshAccent() {
+        let art = player.currentTrack?.artwork
+        Task { await model.updateAccent(for: art) }
+    }
+
+    private func title(_ text: String) -> some View {
+        Text(text.uppercased())
+            .mono(.labelSmall)
+            .tracking(0.8)
+            .foregroundStyle(Mono.muted)
+            .padding(.horizontal, 20)
+            .padding(.top, 24)
+            .padding(.bottom, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func divider() -> some View {
+        Rectangle().fill(Mono.line).frame(height: 1).padding(.top, 20)
+    }
+
+    private func row(_ title: String, _ subtitle: String, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).mono(.titleMedium).foregroundStyle(Mono.text)
+                Text(subtitle).mono(.bodyMedium).foregroundStyle(Mono.muted)
+            }
+        }
+        .toggleStyle(LabeledMonoToggle())
+        .padding(.horizontal, 20)
+        .padding(.vertical, 6)
+    }
+}
+
+private struct ThemeTile: View {
+    let theme: ThemeChoice
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        let bg = theme.swatch.first ?? .black
+        let fg = theme.swatch.count > 1 ? theme.swatch[1] : .white
+        let hl = theme.swatch.last ?? fg
+        Button(action: action) {
+            VStack(spacing: 8) {
+                ZStack {
+                    if theme.id == "system" {
+                        HStack(spacing: 0) {
+                            Color.black
+                            Color(white: 0.96)
+                        }
+                    } else {
+                        bg
+                    }
+                    HStack(spacing: 6) {
+                        Text("Aa").font(.system(size: 20, weight: .bold)).foregroundStyle(theme.id == "system" ? Color(white: 0.5) : fg)
+                        Circle().fill(hl).frame(width: 10, height: 10)
+                    }
+                }
+                .frame(height: 64)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(selected ? Mono.text : Mono.line, lineWidth: selected ? 2 : 1))
+                Text(theme.name).mono(.labelMedium).foregroundStyle(selected ? Mono.text : Mono.muted).lineLimit(1)
+            }
+        }
+        .buttonStyle(PressStyle(scale: 0.96))
+        .accessibilityLabel(theme.name)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}

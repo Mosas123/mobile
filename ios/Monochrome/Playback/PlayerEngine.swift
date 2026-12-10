@@ -28,6 +28,8 @@ final class PlayerEngine {
     private(set) var durationMs: Int64 = 0
     private(set) var bufferedMs: Int64 = 0
     private(set) var error: String?
+    private(set) var radio: RadioState?
+    private(set) var radioLoading = false
     private(set) var stream: StreamInfo?
     private(set) var probe: AudioProbe?
     private(set) var ended = false
@@ -38,7 +40,7 @@ final class PlayerEngine {
     @ObservationIgnored private let data: MonoData
     @ObservationIgnored private let library: LibraryStore
     @ObservationIgnored private let downloads: DownloadStore
-    @ObservationIgnored private let player = AVQueuePlayer()
+    @ObservationIgnored private var player = AVQueuePlayer()
     @ObservationIgnored private var loaded: [UUID: AVPlayerItem] = [:]
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
     @ObservationIgnored private var itemObservations: [UUID: [NSKeyValueObservation]] = [:]
@@ -55,6 +57,7 @@ final class PlayerEngine {
     @ObservationIgnored private var nextSeq = 1_000_000
     @ObservationIgnored private var nowPlayingArtworkURL: String?
     @ObservationIgnored private var nowPlayingArtwork: MPMediaItemArtwork?
+    let audio = PlaybackAudio()
 
     init(data: MonoData, library: LibraryStore, downloads: DownloadStore) {
         self.data = data
@@ -63,6 +66,7 @@ final class PlayerEngine {
         player.automaticallyWaitsToMinimizeStalling = true
         player.actionAtItemEnd = .advance
         observe()
+        setupAudio()
         RemoteCommands.install(self)
     }
 
@@ -78,13 +82,11 @@ final class PlayerEngine {
     }
 
     private var nextIndex: Int? {
-        if index + 1 < items.count { return index + 1 }
-        return repeatMode == .all && !items.isEmpty ? 0 : nil
+        unblocked(from: index, step: 1, wrap: repeatMode == .all)
     }
 
     private var previousIndex: Int? {
-        if index > 0 { return index - 1 }
-        return repeatMode == .all && items.count > 1 ? items.count - 1 : nil
+        unblocked(from: index, step: -1, wrap: repeatMode == .all && items.count > 1)
     }
 
     var previousTrack: Track? { previousIndex.map { items[$0].track } }
@@ -106,7 +108,13 @@ final class PlayerEngine {
         return nextSeq
     }
 
-    func play(_ tracks: [Track], start: Int = 0, shuffle: Bool = false, from: String? = nil) {
+    func startRadio(_ seeds: [Track], name: String) {
+        let playable = seeds.filter(downloads.canPlay)
+        guard !playable.isEmpty else { return }
+        play(Array(playable.prefix(5)), from: name, radio: RadioState(name: name, seeds: playable))
+    }
+
+    func play(_ tracks: [Track], start: Int = 0, shuffle: Bool = false, from: String? = nil, radio: RadioState? = nil) {
         let playable = tracks.filter(downloads.canPlay)
         guard !playable.isEmpty else { return }
         let startId = tracks.indices.contains(start) ? tracks[start].id : nil
@@ -124,6 +132,10 @@ final class PlayerEngine {
         items = list
         index = startIndex
         autoFailedFor = nil
+        autoTask?.cancel()
+        autoTask = nil
+        radioLoading = false
+        self.radio = radio
         startCurrent(at: 0, play: true)
         topUp()
     }
@@ -152,7 +164,7 @@ final class PlayerEngine {
     func setAutoplay(_ on: Bool) {
         library.setAutoplay(on)
         autoFailedFor = nil
-        if !on {
+        if !on, radio == nil {
             let cur = current?.id
             items = items.enumerated().filter { $0.offset <= index || $0.element.source != .auto }.map(\.element)
             index = items.firstIndex { $0.id == cur } ?? 0
@@ -185,6 +197,7 @@ final class PlayerEngine {
     }
 
     func pause() {
+        finishCrossfade()
         playWhenReady = false
         player.pause()
         setAnchor(positionMs(), rate: 0)
@@ -219,6 +232,7 @@ final class PlayerEngine {
     func seek(to ms: Double) {
         guard active else { return }
         let target = min(max(0, ms), Double(durationMs))
+        finishCrossfade()
         setAnchor(target, rate: anchorRate)
         ended = false
         player.seek(to: CMTime(seconds: target / 1000, preferredTimescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
@@ -289,6 +303,7 @@ final class PlayerEngine {
 
     private func startCurrent(at ms: Double, play: Bool) {
         guard let item = current else { return stop() }
+        finishCrossfade()
         prepareTask?.cancel()
         preloadTask?.cancel()
         player.removeAllItems()
@@ -315,6 +330,7 @@ final class PlayerEngine {
                 let avItem = self.makeItem(info, for: item)
                 self.player.insert(avItem, after: nil)
                 self.stream = info
+                self.refreshGain()
                 if ms > 500 {
                     await avItem.seek(to: CMTime(seconds: ms / 1000, preferredTimescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero)
                 }
@@ -332,6 +348,7 @@ final class PlayerEngine {
     }
 
     private func stop() {
+        finishCrossfade()
         player.removeAllItems()
         playWhenReady = false
         isPlaying = false
@@ -363,6 +380,8 @@ final class PlayerEngine {
         }
         let av = AVPlayerItem(asset: asset)
         av.preferredForwardBufferDuration = 30
+        av.audioTimePitchAlgorithm = audio.settings.pitchAlgorithm
+        AudioEffects.shared.attach(av)
         loaded[item.id] = av
         itemStreams = itemStreams.filter { k, _ in k == current?.id }
         itemStreams[item.id] = info
@@ -474,7 +493,7 @@ final class PlayerEngine {
         for extra in queued.dropFirst() { player.remove(extra) }
         loaded = loaded.filter { k, _ in k == current?.id }
         loaders = loaders.filter { loaded[$0.key] != nil }
-        guard repeatMode != .one, let n = nextIndex, n != index, player.currentItem != nil else { return }
+        guard repeatMode != .one, audio.preloading, let n = nextIndex, n != index, player.currentItem != nil else { return }
         let target = items[n]
         preloadTask = Task { [weak self] in
             guard let self else { return }
@@ -485,7 +504,7 @@ final class PlayerEngine {
         }
     }
 
-    private func observe() {
+    private func bindPlayer() {
         observations.append(player.observe(\.timeControlStatus, options: [.new]) { [weak self] p, _ in
             let status = p.timeControlStatus
             let rate = Double(p.rate)
@@ -497,8 +516,15 @@ final class PlayerEngine {
             Task { @MainActor in self?.currentItemChanged(item) }
         })
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.syncTime() }
+            MainActor.assumeIsolated {
+                self?.syncTime()
+                self?.crossfadeTick()
+            }
         }
+    }
+
+    private func observe() {
+        bindPlayer()
         let nc = NotificationCenter.default
         nc.addObserver(forName: Net.didFallBack, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -552,10 +578,11 @@ final class PlayerEngine {
         probe = nil
         durationMs = item.track.durationMs
         bufferedMs = 0
-        setAnchor(0, rate: player.rate == 0 ? 0 : 1)
+        setAnchor(0, rate: Double(player.rate))
         loaded = loaded.filter { $0.key == uid }
         loaders = loaders.filter { loaded[$0.key] != nil }
         library.recordPlay(item.track)
+        refreshGain()
         updateNowPlaying()
         if let info = stream, !info.isLocal {
             Task {
@@ -569,6 +596,7 @@ final class PlayerEngine {
 
     private func itemEnded(_ id: ObjectIdentifier?) {
         guard let id, let cur = current, let av = loaded[cur.id], ObjectIdentifier(av) == id else { return }
+        if consumeSleepAtEnd() { return }
         if repeatMode == .one {
             av.seek(to: .zero, completionHandler: nil)
             player.play()
@@ -596,6 +624,7 @@ final class PlayerEngine {
     private func remaining() -> Int { min(5, max(0, items.count - index - 1)) }
 
     func topUp() {
+        if let radio { return radioTopUp(radio) }
         guard library.state.autoplay, !downloads.offline, !items.isEmpty, repeatMode == .off, autoTask == nil, remaining() <= 4,
               let cur = current?.track, autoFailedFor != cur.id
         else { return }
@@ -603,7 +632,7 @@ final class PlayerEngine {
         let exclude = Set(items.map(\.track.id)).union(library.state.history.prefix(40).map(\.value.id))
         autoTask = Task { [weak self, data] in
             let recs = await data.similar(to: seeds, excluding: exclude, limit: 10)
-            guard let self else { return }
+            guard !Task.isCancelled, let self else { return }
             self.autoTask = nil
             if recs.isEmpty { self.autoFailedFor = cur.id; return }
             guard self.library.state.autoplay, !self.items.isEmpty else { return }
@@ -612,7 +641,23 @@ final class PlayerEngine {
         }
     }
 
+    private func radioTopUp(_ radio: RadioState) {
+        guard !downloads.offline, !items.isEmpty, autoTask == nil, items.count - index - 1 <= 2 else { return }
+        radioLoading = true
+        let queue = items.map(\.track.id)
+        autoTask = Task { [weak self, data] in
+            let recs = await data.radioBatch(seeds: radio.seeds, queue: queue, limit: 5)
+            guard !Task.isCancelled, let self, self.radio == radio else { return }
+            self.autoTask = nil
+            self.radioLoading = false
+            guard !recs.isEmpty else { return }
+            self.items += recs.map { QueueItem(track: $0, source: .auto, from: radio.name, seq: self.seq()) }
+            self.preloadNext()
+        }
+    }
+
     func updateNowPlaying() {
+        ScrobbleHook.shared.update(current, playing: isPlaying)
         guard let t = currentTrack else {
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             return
@@ -622,7 +667,7 @@ final class PlayerEngine {
             MPMediaItemPropertyArtist: t.artistLine,
             MPMediaItemPropertyPlaybackDuration: Double(durationMs) / 1000,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: positionMs() / 1000,
-            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0,
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? audio.settings.speed : 0.0,
             MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
         ]
@@ -640,6 +685,140 @@ final class PlayerEngine {
                 self.updateNowPlaying()
             }
         }
+    }
+}
+
+extension PlayerEngine {
+    var queueTracks: [Track] {
+        var seen = Set<String>()
+        return items.map(\.track).filter { seen.insert($0.id).inserted }
+    }
+
+    func clearAll() {
+        guard let cur = current else { return }
+        items = [cur]
+        index = 0
+        queueChanged()
+    }
+
+    private func setupAudio() {
+        audio.settings.changed = { [weak self] in self?.audioSettingsChanged() }
+        audio.sleep.changed = { [weak self] in self?.sleepChanged() }
+        audio.sleep.expired = { [weak self] in self?.pause() }
+        configure(player)
+    }
+
+    private func configure(_ p: AVQueuePlayer) {
+        p.automaticallyWaitsToMinimizeStalling = true
+        p.actionAtItemEnd = audio.sleep.atTrackEnd ? .pause : .advance
+        p.defaultRate = Float(audio.settings.speed)
+    }
+
+    private func audioSettingsChanged() {
+        let s = audio.settings
+        player.defaultRate = Float(s.speed)
+        if player.rate != 0 { player.rate = Float(s.speed) }
+        loaded.values.forEach { $0.audioTimePitchAlgorithm = s.pitchAlgorithm }
+        if !s.crossfade { finishCrossfade() }
+        refreshGain()
+        let preload = s.gapless || s.crossfade
+        if preload != audio.preloading {
+            audio.preloading = preload
+            preloadNext()
+        }
+        syncTime()
+        updateNowPlaying()
+    }
+
+    private func sleepChanged() {
+        player.actionAtItemEnd = audio.sleep.atTrackEnd ? .pause : .advance
+        if audio.sleep.atTrackEnd { finishCrossfade() }
+        applyVolume()
+    }
+
+    private func consumeSleepAtEnd() -> Bool {
+        guard audio.sleep.consumeTrackEnd() else { return false }
+        if let n = nextIndex, n != index {
+            index = n
+            startCurrent(at: 0, play: false)
+            topUp()
+        } else {
+            ended = true
+            playWhenReady = false
+            player.pause()
+            setAnchor(Double(durationMs), rate: 0)
+            updateNowPlaying()
+        }
+        return true
+    }
+
+    private func refreshGain() {
+        let s = audio.settings
+        audio.gain = current.map { ReplayGain.scale(trackId: $0.track.id, mode: s.replayGain, preamp: s.preamp) } ?? 1
+        applyVolume()
+    }
+
+    @discardableResult private func applyVolume() -> Double {
+        let sleep = audio.sleep.fade
+        guard let f = audio.fade else {
+            player.volume = Float(min(1, audio.gain * sleep))
+            return 1
+        }
+        let t = f.progress
+        player.volume = Float(min(1, audio.gain * sleep * sin(t * .pi / 2)))
+        f.old.volume = Float(min(1, f.gain * sleep * cos(t * .pi / 2)))
+        return t
+    }
+
+    private func unbindPlayer() {
+        observations.forEach { $0.invalidate() }
+        observations.removeAll()
+        if let t = timeObserver { player.removeTimeObserver(t) }
+        timeObserver = nil
+    }
+
+    private func crossfadeTick() {
+        let s = audio.settings
+        guard s.crossfade, audio.fade == nil, !audio.sleep.atTrackEnd, playWhenReady, isPlaying, repeatMode != .one,
+              let cur = current, let av = loaded[cur.id], player.currentItem === av,
+              let next = player.items().dropFirst().first, next.status == .readyToPlay
+        else { return }
+        let dur = av.duration.seconds, pos = av.currentTime().seconds, secs = Double(s.crossfadeSeconds)
+        guard dur.isFinite, pos.isFinite, dur > secs * 2 else { return }
+        let left = (dur - pos) / max(Double(player.rate), 0.01)
+        guard left <= secs, left > 0.3 else { return }
+        startCrossfade(next, seconds: left)
+    }
+
+    private func startCrossfade(_ next: AVPlayerItem, seconds: Double) {
+        let old = player
+        let fade = Crossfade(old: old, loader: current.flatMap { loaders[$0.id] }, gain: audio.gain, seconds: seconds)
+        old.remove(next)
+        unbindPlayer()
+        let fresh = AVQueuePlayer()
+        configure(fresh)
+        fresh.volume = 0
+        player = fresh
+        audio.fade = fade
+        bindPlayer()
+        player.insert(next, after: nil)
+        player.play()
+        fade.task = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(40))
+                guard let self, !Task.isCancelled else { return }
+                if self.applyVolume() >= 1 { return self.finishCrossfade() }
+            }
+        }
+    }
+
+    private func finishCrossfade() {
+        guard let f = audio.fade else { return }
+        audio.fade = nil
+        f.task?.cancel()
+        f.old.pause()
+        f.old.removeAllItems()
+        applyVolume()
     }
 }
 

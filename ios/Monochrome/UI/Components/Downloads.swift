@@ -98,6 +98,7 @@ struct DownloadButton: View {
             .accessibilityLabel(accessibility(status))
             .alert("Remove download?", isPresented: $confirm) {
                 Button("Cancel", role: .cancel) {}
+                Button("Export to Files") { router.export = ExportRequest(ids: tracks.filter { downloads.isDownloaded($0.id) }.map(\.id), folders: true) }
                 Button("Remove", role: .destructive) {
                     downloads.remove(tracks.map(\.id))
                     router.showToast("Download removed")

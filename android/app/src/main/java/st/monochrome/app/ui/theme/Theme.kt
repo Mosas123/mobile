@@ -2,49 +2,55 @@ package st.monochrome.app.ui.theme
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
 
 object Mono {
-    val Black = Color(0xFF000000)
-    val Surface = Color(0xFF0C0C0C)
-    val Raised = Color(0xFF151515)
-    val Elevated = Color(0xFF1E1E1E)
-    val Line = Color(0xFF262626)
-    val Text = Color(0xFFF5F5F5)
-    val Muted = Color(0xFF9B9B9B)
-    val Faint = Color(0xFF5E5E5E)
-    val DefaultAccent = Color(0xFFBDBDBD)
+    val Black get() = Appearance.colors.black
+    val Surface get() = Appearance.colors.surface
+    val Raised get() = Appearance.colors.raised
+    val Elevated get() = Appearance.colors.elevated
+    val Line get() = Appearance.colors.line
+    val Text get() = Appearance.colors.text
+    val Muted get() = Appearance.colors.muted
+    val Faint get() = Appearance.colors.faint
+    val DefaultAccent get() = Appearance.colors.accent
+    val OnText get() = Appearance.colors.onText
+    val Error get() = Appearance.colors.error
 }
 
 val LocalAccent = staticCompositionLocalOf { Mono.DefaultAccent }
 
-private val scheme = darkColorScheme(
-    primary = Mono.Text,
-    onPrimary = Mono.Black,
-    secondary = Mono.Muted,
-    onSecondary = Mono.Black,
-    background = Mono.Black,
-    onBackground = Mono.Text,
-    surface = Mono.Surface,
-    onSurface = Mono.Text,
-    surfaceVariant = Mono.Raised,
-    onSurfaceVariant = Mono.Muted,
-    surfaceContainerLowest = Mono.Black,
-    surfaceContainerLow = Mono.Surface,
-    surfaceContainer = Mono.Raised,
-    surfaceContainerHigh = Mono.Elevated,
-    surfaceContainerHighest = Color(0xFF262626),
-    outline = Mono.Line,
-    outlineVariant = Mono.Line,
-    secondaryContainer = Mono.Elevated,
-    onSecondaryContainer = Mono.Text,
-    error = Color(0xFFFF6B6B),
+private fun scheme(c: MonoColors) = (if (c.light) lightColorScheme() else darkColorScheme()).copy(
+    primary = c.text,
+    onPrimary = c.black,
+    secondary = c.muted,
+    onSecondary = c.black,
+    background = c.black,
+    onBackground = c.text,
+    surface = c.surface,
+    onSurface = c.text,
+    surfaceVariant = c.raised,
+    onSurfaceVariant = c.muted,
+    surfaceContainerLowest = c.black,
+    surfaceContainerLow = c.surface,
+    surfaceContainer = c.raised,
+    surfaceContainerHigh = c.elevated,
+    surfaceContainerHighest = c.line,
+    outline = c.line,
+    outlineVariant = c.line,
+    secondaryContainer = c.elevated,
+    onSecondaryContainer = c.text,
+    error = c.error,
 )
 
 private fun style(size: Int, weight: FontWeight, tracking: Double = 0.0, line: Int = (size * 1.3).toInt()) = TextStyle(
@@ -73,9 +79,14 @@ private val type = Typography(
 
 @Composable
 fun MonoTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = scheme, typography = type) {
+    val dark = isSystemInDarkTheme()
+    SideEffect { Appearance.updateSystemDark(dark) }
+    val colors = Appearance.colors
+    val density = LocalDensity.current
+    MaterialTheme(colorScheme = scheme(colors), typography = type) {
         androidx.compose.runtime.CompositionLocalProvider(
-            androidx.compose.material3.LocalContentColor provides Mono.Text,
+            androidx.compose.material3.LocalContentColor provides colors.text,
+            LocalDensity provides Density(density.density, density.fontScale * Appearance.fontScale),
             content = content,
         )
     }

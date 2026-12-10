@@ -137,7 +137,7 @@ impl Catalog {
 #[uniffi::export]
 impl Catalog {
     pub async fn search(self: Arc<Self>, query: String) -> Result<SearchResults> {
-        run(async move { self.search_inner(&query).await }).await
+        run(async move { self.search_inner(&query).await.map(crate::blocking::filter_search) }).await
     }
 
     pub async fn album(self: Arc<Self>, id: String) -> Result<AlbumPage> {

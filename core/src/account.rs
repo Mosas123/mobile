@@ -26,7 +26,8 @@ pub struct AccountUser {
     pub image: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
+#[serde(from = "crate::profile::ProfileWire")]
 pub struct Profile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
@@ -43,6 +44,42 @@ pub struct Profile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[uniffi(default = None)]
     pub website: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[uniffi(default = None)]
+    pub banner: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[uniffi(default = None)]
+    pub status: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[uniffi(default = None)]
+    pub lastfm_username: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[uniffi(default)]
+    pub favorite_albums: Vec<crate::profile::FavoriteAlbum>,
+    #[serde(default, skip_serializing_if = "crate::profile::is_true")]
+    #[uniffi(default = true)]
+    pub public_playlists: bool,
+    #[serde(default, skip_serializing_if = "crate::profile::is_true")]
+    #[uniffi(default = true)]
+    pub public_lastfm: bool,
+}
+
+impl Default for Profile {
+    fn default() -> Self {
+        Profile {
+            username: None,
+            display_name: None,
+            avatar_url: None,
+            about: None,
+            website: None,
+            banner: None,
+            status: None,
+            lastfm_username: None,
+            favorite_albums: vec![],
+            public_playlists: true,
+            public_lastfm: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, uniffi::Record)]
@@ -356,11 +393,12 @@ impl Account {
         let cur = self.inner.lock().unwrap().profile.clone().unwrap_or_default();
         let pick = |k: &str, c: Option<String>| res.and_then(|o| str_of(o, k)).or_else(|| fields.get(k).cloned()).or(c);
         self.set_profile_inner(Some(Profile {
-            username: pick("username", cur.username),
-            display_name: pick("display_name", cur.display_name),
-            avatar_url: pick("avatar_url", cur.avatar_url),
-            about: pick("about", cur.about),
-            website: pick("website", cur.website),
+            username: pick("username", cur.username.clone()),
+            display_name: pick("display_name", cur.display_name.clone()),
+            avatar_url: pick("avatar_url", cur.avatar_url.clone()),
+            about: pick("about", cur.about.clone()),
+            website: pick("website", cur.website.clone()),
+            ..cur
         }));
         Ok(())
     }

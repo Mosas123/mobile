@@ -44,7 +44,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
@@ -117,8 +116,8 @@ fun LoginScreen(contentPadding: PaddingValues) {
         }
     }
 
-    fun discord() = run {
-        val url = account.socialSignInUrl("discord")
+    fun social(provider: String) = run {
+        val url = account.socialSignInUrl(provider)
         val dark = CustomTabColorSchemeParams.Builder().setToolbarColor(android.graphics.Color.BLACK).build()
         CustomTabsIntent.Builder()
             .setColorScheme(CustomTabsIntent.COLOR_SCHEME_DARK)
@@ -153,7 +152,9 @@ fun LoginScreen(contentPadding: PaddingValues) {
             )
             Spacer(Modifier.height(4.dp))
             if (mode != Mode.Reset) {
-                ProviderButton("Continue with Discord", enabled = !busy) { discord() }
+                ProviderButton("Continue with Discord", enabled = !busy) { social("discord") }
+                ProviderButton("Continue with Google", enabled = !busy) { social("google") }
+                ProviderButton("Continue with GitHub", enabled = !busy) { social("github") }
                 Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     HorizontalDivider(Modifier.weight(1f), color = Mono.Line)
                     Text("or", style = MaterialTheme.typography.labelMedium, color = Mono.Faint, modifier = Modifier.padding(horizontal = 12.dp))
@@ -201,7 +202,7 @@ fun LoginScreen(contentPadding: PaddingValues) {
                         Mode.Reset -> "Send reset link"
                     },
                     style = MaterialTheme.typography.titleSmall,
-                    color = if (canSubmit) Color.Black else Mono.Faint,
+                    color = if (canSubmit) Mono.OnText else Mono.Faint,
                 )
             }
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {

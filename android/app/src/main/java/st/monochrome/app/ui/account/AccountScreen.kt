@@ -4,7 +4,6 @@ import android.content.Intent
 import android.net.Uri
 import android.text.format.DateUtils
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,11 +16,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -30,28 +27,22 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import st.monochrome.app.data.Profile
-import st.monochrome.app.data.SyncShapes
 import st.monochrome.app.ui.LocalMono
 import st.monochrome.app.ui.components.Artwork
 import st.monochrome.app.ui.components.ConfirmDialog
-import st.monochrome.app.ui.components.MonoTextField
 import st.monochrome.app.ui.theme.Mono
 
 private enum class Dialog { None, Edit, SignOut, Clear }
@@ -85,8 +76,9 @@ fun AccountScreen(contentPadding: PaddingValues) {
             u.email?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Mono.Faint, modifier = Modifier.padding(top = 2.dp)) }
         }
         Section("Profile")
-        Item("Edit profile", "Display name, username and avatar") { dialog = Dialog.Edit }
+        Item("Edit profile", "Name, avatar, banner, status, favorite albums and more") { dialog = Dialog.Edit }
         profile?.username?.let { handle ->
+            Item("View my profile", "@$handle") { mono.openProfile(handle) }
             Item("View profile on the web", "monochrome.st/user/@$handle") {
                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://monochrome.st/user/@" + Uri.encode(handle))))
             }
@@ -125,7 +117,7 @@ fun AccountScreen(contentPadding: PaddingValues) {
     }
 
     when (dialog) {
-        Dialog.Edit -> EditProfileDialog(profile, u.name, onDismiss = { dialog = Dialog.None })
+        Dialog.Edit -> ProfileEditorDialog(profile, u.name, onDismiss = { dialog = Dialog.None })
         Dialog.SignOut -> ConfirmDialog(
             "Sign out?",
             "Your library and playlists stay on this device but stop syncing until you sign in again.",
@@ -173,87 +165,6 @@ fun AccountScreen(contentPadding: PaddingValues) {
         )
         Dialog.None -> {}
     }
-}
-
-@Composable
-private fun EditProfileDialog(profile: Profile?, fallbackName: String?, onDismiss: () -> Unit) {
-    val mono = LocalMono.current
-    val account = mono.container.account
-    val scope = rememberCoroutineScope()
-    var displayName by rememberSaveable { mutableStateOf(profile?.displayName ?: fallbackName ?: "") }
-    var username by rememberSaveable { mutableStateOf(profile?.username ?: "") }
-    var avatar by rememberSaveable { mutableStateOf(profile?.avatarUrl ?: "") }
-    var usernameError by remember { mutableStateOf<String?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    val avatarInvalid = avatar.isNotBlank() && !SyncShapes.isUrl(avatar.trim())
-    val canSave = !busy && username.isNotBlank() && !avatarInvalid
-
-    fun save() {
-        val newUsername = username.trim()
-        busy = true
-        error = null
-        usernameError = null
-        scope.launch {
-            try {
-                if (newUsername != profile?.username && account.isUsernameTaken(newUsername)) {
-                    usernameError = "Username is already taken"
-                    return@launch
-                }
-                account.updateProfile(
-                    mapOf(
-                        "username" to newUsername,
-                        "display_name" to displayName.trim(),
-                        "avatar_url" to avatar.trim(),
-                    ),
-                )
-                mono.toast("Profile saved")
-                onDismiss()
-            } catch (e: Exception) {
-                error = e.message ?: "Couldn't save profile"
-            } finally {
-                busy = false
-            }
-        }
-    }
-
-    AlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
-        containerColor = Mono.Raised,
-        titleContentColor = Mono.Text,
-        title = { Text("Edit profile") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                MonoTextField(
-                    displayName, { displayName = it.take(64) }, "Display name",
-                    Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                )
-                MonoTextField(
-                    username, { username = it.replace(" ", "").take(32); usernameError = null }, "Username",
-                    Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next, autoCorrectEnabled = false),
-                    isError = usernameError != null,
-                    supportingText = usernameError ?: if (username.isBlank()) "Username cannot be empty" else null,
-                )
-                MonoTextField(
-                    avatar, { avatar = it }, "Avatar image URL",
-                    Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
-                    isError = avatarInvalid,
-                    supportingText = if (avatarInvalid) "Use an https:// image link" else null,
-                )
-                error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = canSave, onClick = ::save) {
-                if (busy) CircularProgressIndicator(color = Mono.Muted, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-                else Text("Save", color = if (canSave) Mono.Text else Mono.Faint)
-            }
-        },
-        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel", color = Mono.Muted) } },
-    )
 }
 
 @Composable

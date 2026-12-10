@@ -132,7 +132,7 @@ impl Home {
             s.revision += 1;
             s.clone()
         };
-        self.listener.on_home(snapshot);
+        self.listener.on_home(crate::blocking::filter_home(snapshot));
     }
 
     fn seeds(&self, fresh: bool) -> Vec<Track> {
@@ -289,7 +289,7 @@ impl Home {
 #[uniffi::export]
 impl Home {
     pub fn state(&self) -> HomeState {
-        self.state.lock().unwrap().clone()
+        crate::blocking::filter_home(self.state.lock().unwrap().clone())
     }
 
     pub fn ensure(self: Arc<Self>) {

@@ -30,18 +30,26 @@ enum Tab: Hashable, CaseIterable {
 }
 
 enum CollectionKind: String, Hashable {
-    case liked, history
+    case liked, history, albums
 }
 
 enum Route: Hashable {
     case album(String)
+    case track(String)
     case artist(String)
     case collection(CollectionKind)
     case playlist(String)
     case folder(String)
+    case genre(String, String)
     case settings
+    case homeSettings
+    case data
     case login
     case account
+    case blocked
+    case mix(String)
+    case profile(String)
+    case appearance
 }
 
 enum PlayerPanel: Hashable { case art, lyrics, queue }
@@ -56,6 +64,7 @@ final class Router {
     var toast: String?
     var trackMenu: Track?
     var addToPlaylist: [Track]?
+    var export: ExportRequest?
     var searchFocusToken = 0
     @ObservationIgnored private var toastTask: Task<Void, Never>?
 
@@ -128,6 +137,7 @@ final class AppModel {
         account = AccountStore(data: data)
         downloads = DownloadStore(data: data)
         player = PlayerEngine(data: data, library: library, downloads: downloads)
+        MenuStore.shared.attach(data)
         data.connect { [weak self] in self?.handle($0) }
         library.load()
         home.load()

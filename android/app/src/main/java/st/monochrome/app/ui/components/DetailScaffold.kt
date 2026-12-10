@@ -33,6 +33,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import st.monochrome.app.ui.LocalMono
+import st.monochrome.app.ui.theme.Appearance
+import st.monochrome.app.ui.theme.Mono
 import st.monochrome.app.ui.theme.darken
 
 @Composable
@@ -54,7 +56,7 @@ fun DetailScaffold(
     Box(Modifier.fillMaxSize()) {
         content()
         Box(
-            Modifier.fillMaxWidth().background(tint.darken(0.72f).copy(alpha = barAlpha)).statusBarsPadding().height(56.dp),
+            Modifier.fillMaxWidth().background((if (Appearance.colors.light) Mono.Raised else tint.darken(0.72f)).copy(alpha = barAlpha)).statusBarsPadding().height(56.dp),
         ) {
             Row(Modifier.fillMaxSize().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = mono.back) {
@@ -62,7 +64,7 @@ fun DetailScaffold(
                         Modifier.size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f * (1 - barAlpha))),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Color.White)
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = if (barAlpha > 0.5f) Mono.Text else Color.White)
                     }
                 }
                 Spacer(Modifier.width(4.dp))
