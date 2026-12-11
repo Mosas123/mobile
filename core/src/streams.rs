@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 
 const TTL_MS: i64 = 20 * 60 * 1000;
-const PROTECTED_HOSTS: [&str; 2] = ["apiv2.monochrome.st", "senl.monochrome.st"];
+const PROTECTED_HOSTS: [&str; 3] = ["apiv2.monochrome.st", "apiv2n2.monochrome.st", "senl.monochrome.st"];
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct StreamProbe {
@@ -181,6 +181,10 @@ pub fn parse_head(b: &[u8]) -> Option<StreamProbe> {
     None
 }
 
+fn node_host(h: &str) -> bool {
+    h.strip_prefix("https://").and_then(|r| r.strip_suffix(".monochrome.st")).is_some_and(|l| !l.is_empty() && l.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
+}
+
 pub fn protect_url(absolute: &str, s: &str, root_host: Option<&str>) -> String {
     if s.is_empty() {
         return absolute.to_string();
@@ -299,7 +303,8 @@ impl Streams {
         let o = v.as_object().ok_or_else(|| CoreError::Malformed("Malformed response".into()))?;
         crate::audio::remember(track_id, o);
         let path = content_of(o, "url").ok_or_else(|| CoreError::msg("No stream available"))?;
-        let absolute = if path.starts_with("http") { path } else { format!("{root}{path}") };
+        let base = content_of(o, "host").filter(|h| node_host(h)).unwrap_or_else(|| root.clone());
+        let absolute = if path.starts_with("http") { path } else { format!("{base}{path}") };
         let stream_url = protect_url(&absolute, s, host_of(&root).as_deref());
         Ok(StreamInfo {
             url: stream_url,
@@ -494,6 +499,9 @@ mod tests {
     fn protects_stream_urls() {
         let u = protect_url("https://senl.monochrome.st/a/b?x=1&s=old&y=a+b&x=2", "tok en", None);
         assert_eq!(u, "https://senl.monochrome.st/a/b?x=1&x=2&y=a%20b&s=tok%20en");
+        assert!(node_host("https://apiv2n2.monochrome.st"));
+        assert!(!node_host("https://evil.com/.monochrome.st"));
+        assert!(!node_host("https://a.monochrome.st.evil.com"));
         let u = protect_url("https://cdn.example.com/a?s=1", "t", Some("apiv2.monochrome.st"));
         assert_eq!(u, "https://cdn.example.com/a?s=1");
         let u = protect_url("https://my.host/a", "t", Some("my.host"));
