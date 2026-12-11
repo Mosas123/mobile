@@ -6572,6 +6572,64 @@ public func FfiConverterTypeTrackBatchListener_lift(_ handle: UInt64) throws -> 
 
 
 
+public struct AccentOption: Equatable, Hashable {
+    public var id: String
+    public var name: String
+    public var color: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, name: String, color: UInt32) {
+        self.id = id
+        self.name = name
+        self.color = color
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AccentOption: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAccentOption: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AccentOption {
+        return
+            try AccentOption(
+                id: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                color: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AccentOption, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterUInt32.write(value.color, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAccentOption_lift(_ buf: RustBuffer) throws -> AccentOption {
+    return try FfiConverterTypeAccentOption.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAccentOption_lower(_ value: AccentOption) -> RustBuffer {
+    return FfiConverterTypeAccentOption.lower(value)
+}
+
+
 public struct AccountState: Equatable, Hashable {
     public var signedIn: Bool
     public var user: AccountUser?
@@ -13983,6 +14041,31 @@ fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeAccentOption: FfiConverterRustBuffer {
+    typealias SwiftType = [AccentOption]
+
+    public static func write(_ value: [AccentOption], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeAccentOption.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [AccentOption] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [AccentOption]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeAccentOption.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeAlbum: FfiConverterRustBuffer {
     typealias SwiftType = [Album]
 
@@ -14976,6 +15059,13 @@ public func nativeCallback() -> String  {
     )
 })
 }
+public func accentOptions() -> [AccentOption]  {
+    return try!  FfiConverterSequenceTypeAccentOption.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mono_core_fn_func_accent_options(uniffiCallStatus
+    )
+})
+}
 public func themeOptions() -> [ThemeOption]  {
     return try!  FfiConverterSequenceTypeThemeOption.lift(try! rustCall() {
         uniffiCallStatus in
@@ -14983,12 +15073,13 @@ public func themeOptions() -> [ThemeOption]  {
     )
 })
 }
-public func themePalette(id: String, systemDark: Bool) -> ThemePalette  {
+public func themePalette(id: String, systemDark: Bool, accent: String) -> ThemePalette  {
     return try!  FfiConverterTypeThemePalette_lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_mono_core_fn_func_theme_palette(
         FfiConverterString.lower(id),
-        FfiConverterBool.lower(systemDark),uniffiCallStatus
+        FfiConverterBool.lower(systemDark),
+        FfiConverterString.lower(accent),uniffiCallStatus
     )
 })
 }
@@ -15309,10 +15400,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mono_core_checksum_func_native_callback() != 49836) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mono_core_checksum_func_accent_options() != 1137) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mono_core_checksum_func_theme_options() != 36626) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mono_core_checksum_func_theme_palette() != 14448) {
+    if (uniffi_mono_core_checksum_func_theme_palette() != 4654) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mono_core_checksum_func_replay_gain_info() != 59020) {

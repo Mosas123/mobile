@@ -23,6 +23,7 @@ struct AppearanceScreen: View {
                 divider()
                 title("Colors")
                 row("Dynamic colors", "Tint the player and pages with colors from the artwork", isOn: Binding(get: { appearance.dynamicColors }, set: { appearance.dynamicColors = $0; refreshAccent() }))
+                accentPicker(appearance)
                 divider()
                 title("Text size")
                 VStack(alignment: .leading, spacing: 12) {
@@ -56,6 +57,41 @@ struct AppearanceScreen: View {
         .nativeNav("Appearance")
     }
 
+    private func accentPicker(_ appearance: Appearance) -> some View {
+        let custom = appearance.accent.hasPrefix("#")
+        return VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Accent color").mono(.titleMedium).foregroundStyle(Mono.text)
+                Text(appearance.dynamicColors ? "Used when there's no artwork. Turn off dynamic colors to use it everywhere." : "Used for the player, playing songs and highlights")
+                    .mono(.bodyMedium).foregroundStyle(Mono.muted)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    AccentSwatch(color: appearance.themeAccent, selected: appearance.accent.isEmpty, label: "Theme default", slashed: true) {
+                        pick("")
+                    }
+                    ForEach(appearance.accents) { a in
+                        AccentSwatch(color: a.color, selected: appearance.accent == a.id, label: a.name) { pick(a.id) }
+                    }
+                    ColorPicker("Custom accent color", selection: Binding(get: { Mono.defaultAccent }, set: { pick($0.hexString) }), supportsOpacity: false)
+                        .labelsHidden()
+                        .frame(width: 34, height: 34)
+                        .overlay(Circle().strokeBorder(custom ? Mono.text : .clear, lineWidth: 2).padding(-4))
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 6)
+            }
+            .padding(.horizontal, -20)
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 10)
+    }
+
+    private func pick(_ value: String) {
+        withAnimation(.easeInOut(duration: 0.25)) { Appearance.shared.pickAccent(value) }
+        refreshAccent()
+    }
+
     private func refreshAccent() {
         let art = player.currentTrack?.artwork
         Task { await model.updateAccent(for: art) }
@@ -86,6 +122,43 @@ struct AppearanceScreen: View {
         .toggleStyle(LabeledMonoToggle())
         .padding(.horizontal, 20)
         .padding(.vertical, 6)
+    }
+}
+
+private struct AccentSwatch: View {
+    let color: Color
+    let selected: Bool
+    let label: String
+    var slashed = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Circle()
+                .fill(color)
+                .frame(width: 34, height: 34)
+                .overlay {
+                    if slashed {
+                        Rectangle().fill(Mono.black.opacity(0.8)).frame(width: 2, height: 30).rotationEffect(.degrees(45))
+                    }
+                }
+                .clipShape(Circle())
+                .overlay(Circle().strokeBorder(Mono.line, lineWidth: 1))
+                .padding(4)
+                .overlay(Circle().strokeBorder(selected ? Mono.text : .clear, lineWidth: 2))
+        }
+        .buttonStyle(PressStyle(scale: 0.92))
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+extension Color {
+    var hexString: String {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(self).getRed(&r, green: &g, blue: &b, alpha: &a)
+        let c = { (v: CGFloat) in Int((min(max(v, 0), 1) * 255).rounded()) }
+        return String(format: "#%02x%02x%02x", c(r), c(g), c(b))
     }
 }
 

@@ -7,7 +7,9 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import st.monochrome.core.AccentOption
 import st.monochrome.core.ThemeOption
+import st.monochrome.core.accentOptions
 import st.monochrome.core.ThemePalette
 import st.monochrome.core.themeOptions
 import st.monochrome.core.themePalette
@@ -34,8 +36,11 @@ object Appearance {
 
     private var prefs: SharedPreferences? = null
     val themes: List<ThemeOption> by lazy { themeOptions() }
+    val accents: List<AccentOption> by lazy { accentOptions() }
 
     var theme by mutableStateOf("monochrome")
+        private set
+    var accent by mutableStateOf("")
         private set
     var dynamicColors by mutableStateOf(true)
         private set
@@ -45,7 +50,7 @@ object Appearance {
         private set
     var systemDark by mutableStateOf(true)
         private set
-    var colors by mutableStateOf(MonoColors(themePalette("monochrome", true)))
+    var colors by mutableStateOf(MonoColors(themePalette("monochrome", true, "")))
         private set
 
     fun init(context: Context) {
@@ -53,6 +58,7 @@ object Appearance {
         val p = context.getSharedPreferences("appearance", Context.MODE_PRIVATE)
         prefs = p
         theme = p.getString("theme", "monochrome") ?: "monochrome"
+        accent = p.getString("accent", "") ?: ""
         dynamicColors = p.getBoolean("dynamic_colors", true)
         fontScale = p.getFloat("font_scale", 1f).coerceIn(FONT_SCALES)
         squareCover = p.getBoolean("square_cover", false)
@@ -64,6 +70,15 @@ object Appearance {
         prefs?.edit()?.putString("theme", id)?.apply()
         resolve()
     }
+
+    fun updateAccent(value: String) {
+        accent = value
+        prefs?.edit()?.putString("accent", value)?.apply()
+        if (value.isNotEmpty()) updateDynamicColors(false)
+        resolve()
+    }
+
+    fun themeAccent() = themePalette(theme, systemDark, "").accent.color()
 
     fun updateDynamicColors(on: Boolean) {
         dynamicColors = on
@@ -87,6 +102,6 @@ object Appearance {
     }
 
     private fun resolve() {
-        colors = MonoColors(themePalette(theme, systemDark))
+        colors = MonoColors(themePalette(theme, systemDark, accent))
     }
 }

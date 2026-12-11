@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,9 +34,21 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.core.graphics.ColorUtils
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,6 +80,7 @@ fun AppearanceScreen(contentPadding: PaddingValues) {
         Line()
         Heading("Colors")
         Toggle("Dynamic colors", "Tint screens with colors from the album art", Appearance.dynamicColors, Appearance::updateDynamicColors)
+        AccentPicker()
         Line()
         Heading("Text")
         val percent = (Appearance.fontScale * 100).roundToInt()
@@ -89,6 +103,80 @@ fun AppearanceScreen(contentPadding: PaddingValues) {
         Heading("Player")
         Toggle("Square album cover", "Use square corners for artwork in the full player", Appearance.squareCover, Appearance::updateSquareCover)
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+private fun hueColor(hue: Float) = Color(ColorUtils.HSLToColor(floatArrayOf(hue, 0.75f, 0.55f)))
+
+private fun Color.hex() = "#%06x".format(toArgb() and 0xFFFFFF)
+
+@Composable
+private fun AccentPicker() {
+    val current = Appearance.accent
+    val custom = current.startsWith("#")
+    var open by remember { mutableStateOf(custom) }
+    var hue by remember {
+        val hsl = FloatArray(3)
+        if (custom) ColorUtils.colorToHSL(Appearance.colors.accent.toArgb(), hsl)
+        mutableFloatStateOf(if (custom) hsl[0] else 0f)
+    }
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        Column(Modifier.padding(horizontal = 20.dp)) {
+            Text("Accent color", style = MaterialTheme.typography.titleMedium)
+            Text(
+                if (Appearance.dynamicColors) "Used when there's no artwork. Turn off dynamic colors to use it everywhere." else "Used for the player, playing songs and highlights",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Mono.Muted,
+            )
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Swatch(Brush.linearGradient(listOf(Appearance.themeAccent(), Appearance.themeAccent())), current.isEmpty(), "Theme default", slashed = true) {
+                open = false
+                Appearance.updateAccent("")
+            }
+            Appearance.accents.forEach { a ->
+                val c = a.color.color()
+                Swatch(Brush.linearGradient(listOf(c, c)), current == a.id, a.name) {
+                    open = false
+                    Appearance.updateAccent(a.id)
+                }
+            }
+            Swatch(Brush.sweepGradient((0..6).map { hueColor(it * 60f) }), custom, "Custom color") {
+                open = true
+                Appearance.updateAccent(hueColor(hue).hex())
+            }
+        }
+        if (open) {
+            Box(Modifier.padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(10.dp).clip(CircleShape).background(Brush.horizontalGradient((0..6).map { hueColor(it * 60f) })))
+                Slider(
+                    value = hue,
+                    onValueChange = { hue = it },
+                    onValueChangeFinished = { Appearance.updateAccent(hueColor(hue).hex()) },
+                    valueRange = 0f..359f,
+                    colors = SliderDefaults.colors(thumbColor = hueColor(hue), activeTrackColor = Color.Transparent, inactiveTrackColor = Color.Transparent, activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent),
+                    modifier = Modifier.semantics { contentDescription = "Custom accent hue" },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Swatch(fill: Brush, selected: Boolean, label: String, slashed: Boolean = false, onClick: () -> Unit) {
+    Box(
+        Modifier.size(42.dp).clip(CircleShape)
+            .border(2.dp, if (selected) Mono.Text else Color.Transparent, CircleShape)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = label; this.selected = selected }
+            .padding(4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.fillMaxSize().clip(CircleShape).background(fill).border(1.dp, Mono.Line, CircleShape))
+        if (slashed) Box(Modifier.width(2.dp).height(30.dp).graphicsLayer { rotationZ = 45f }.background(Mono.Black.copy(alpha = 0.8f)))
     }
 }
 

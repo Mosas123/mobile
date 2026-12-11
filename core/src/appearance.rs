@@ -23,6 +23,39 @@ pub struct ThemePalette {
     pub error: u32,
 }
 
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct AccentOption {
+    pub id: String,
+    pub name: String,
+    pub color: u32,
+}
+
+const ACCENTS: [(&str, &str, u32); 10] = [
+    ("red", "Red", 0xef4444),
+    ("orange", "Orange", 0xf97316),
+    ("amber", "Amber", 0xf5b70b),
+    ("lime", "Lime", 0x84cc16),
+    ("green", "Green", 0x22c55e),
+    ("teal", "Teal", 0x14b8a6),
+    ("sky", "Sky", 0x38bdf8),
+    ("blue", "Blue", 0x3b82f6),
+    ("violet", "Violet", 0x8b5cf6),
+    ("pink", "Pink", 0xec4899),
+];
+
+pub fn accent_color(accent: &str) -> Option<u32> {
+    let a = accent.trim();
+    if let Some(hex) = a.strip_prefix('#') {
+        return (hex.len() == 6).then(|| u32::from_str_radix(hex, 16).ok()).flatten();
+    }
+    ACCENTS.iter().find(|x| x.0 == a).map(|x| x.2)
+}
+
+#[uniffi::export]
+pub fn accent_options() -> Vec<AccentOption> {
+    ACCENTS.iter().map(|&(id, name, color)| AccentOption { id: id.into(), name: name.into(), color }).collect()
+}
+
 struct Css {
     id: &'static str,
     name: &'static str,
@@ -108,7 +141,7 @@ pub fn theme_options() -> Vec<ThemeOption> {
 }
 
 #[uniffi::export]
-pub fn theme_palette(id: String, system_dark: bool) -> ThemePalette {
+pub fn theme_palette(id: String, system_dark: bool, accent: String) -> ThemePalette {
     let id = match id.as_str() {
         "system" if system_dark => DEFAULT_THEME,
         "system" => "white",
@@ -116,7 +149,11 @@ pub fn theme_palette(id: String, system_dark: bool) -> ThemePalette {
         other => other,
     };
     let c = THEMES.iter().find(|c| c.id == id).unwrap_or(&THEMES[0]);
-    palette(c)
+    let mut p = palette(c);
+    if let Some(a) = accent_color(&accent) {
+        p.accent = a;
+    }
+    p
 }
 
 #[cfg(test)]
@@ -126,12 +163,16 @@ mod tests {
     #[test]
     fn palettes() {
         assert_eq!(theme_options().len(), 11);
-        assert_eq!(theme_palette("system".into(), true).background, 0);
-        let w = theme_palette("system".into(), false);
+        assert_eq!(theme_palette("system".into(), true, String::new()).background, 0);
+        let w = theme_palette("system".into(), false, String::new());
         assert!(w.light);
         assert_eq!((w.background, w.surface, w.on_text), (0xf5f5f5, 0xefefef, 0xf5f5f5));
-        assert_eq!(theme_palette("nope".into(), false).id, "monochrome");
-        assert_eq!(theme_palette("macchiato".into(), false).background, 0x24273a);
+        assert_eq!(theme_palette("nope".into(), false, String::new()).id, "monochrome");
+        assert_eq!(theme_palette("macchiato".into(), false, String::new()).background, 0x24273a);
         assert_eq!(blend(0x000000, 0xffffff, 0.5), 0x808080);
+        assert_eq!(theme_palette("ocean".into(), true, "red".into()).accent, 0xef4444);
+        assert_eq!(theme_palette("ocean".into(), true, "#b00020".into()).accent, 0xb00020);
+        assert_eq!(theme_palette("ocean".into(), true, "#zz".into()).accent, 0x06b6d4);
+        assert_eq!(accent_options().len(), 10);
     }
 }

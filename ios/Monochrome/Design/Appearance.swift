@@ -45,6 +45,18 @@ struct ThemeChoice: Identifiable, Sendable {
     }
 }
 
+struct AccentChoice: Identifiable, Sendable {
+    let id: String
+    let name: String
+    let color: Color
+
+    init(_ o: AccentOption) {
+        id = o.id
+        name = o.name
+        color = Color(hex: o.color)
+    }
+}
+
 @Observable
 final class Appearance: @unchecked Sendable {
     static let shared = Appearance()
@@ -52,9 +64,13 @@ final class Appearance: @unchecked Sendable {
 
     @ObservationIgnored private let defaults = UserDefaults.standard
     @ObservationIgnored let themes = themeOptions().map(ThemeChoice.init)
+    @ObservationIgnored let accents = accentOptions().map(AccentChoice.init)
 
     var theme: String {
         didSet { defaults.set(theme, forKey: "appearance.theme"); resolve() }
+    }
+    var accent: String {
+        didSet { defaults.set(accent, forKey: "appearance.accent"); resolve() }
     }
     var dynamicColors: Bool {
         didSet { defaults.set(dynamicColors, forKey: "appearance.dynamicColors") }
@@ -74,13 +90,24 @@ final class Appearance: @unchecked Sendable {
         let d = UserDefaults.standard
         let t = d.string(forKey: "appearance.theme") ?? "monochrome"
         theme = t
+        let ac = d.string(forKey: "appearance.accent") ?? ""
+        accent = ac
         dynamicColors = d.object(forKey: "appearance.dynamicColors") as? Bool ?? true
         let scale = d.double(forKey: "appearance.fontScale")
         fontScale = scale == 0 ? 1 : min(max(scale, Self.fontScales.lowerBound), Self.fontScales.upperBound)
         squareCover = d.bool(forKey: "appearance.squareCover")
         let dark = UITraitCollection.current.userInterfaceStyle != .light
         systemDark = dark
-        colors = MonoColors(themePalette(id: t, systemDark: dark))
+        colors = MonoColors(themePalette(id: t, systemDark: dark, accent: ac))
+    }
+
+    var themeAccent: Color {
+        Color(hex: themePalette(id: theme, systemDark: systemDark, accent: "").accent)
+    }
+
+    func pickAccent(_ value: String) {
+        accent = value
+        if !value.isEmpty { dynamicColors = false }
     }
 
     var scheme: ColorScheme? {
@@ -88,7 +115,7 @@ final class Appearance: @unchecked Sendable {
     }
 
     private func resolve() {
-        colors = MonoColors(themePalette(id: theme, systemDark: systemDark))
+        colors = MonoColors(themePalette(id: theme, systemDark: systemDark, accent: accent))
     }
 }
 
