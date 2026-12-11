@@ -43,4 +43,32 @@ jobs:
             -scheme Monochrome \
             -configuration Release \
             -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/monochrome-build" \
             CODE_SIGNING_ALLOWED=NO
+
+      - name: Package unsigned Apolo QA IPA
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'test/apolo-a2'
+        shell: bash
+        run: |
+          set -euo pipefail
+          staging="$RUNNER_TEMP/monochrome-apolo-ipa"
+          mkdir -p "$staging/Payload" dist
+          cp -R "$RUNNER_TEMP/monochrome-build/Build/Products/Release-iphoneos/Monochrome.app" "$staging/Payload/"
+          app="$staging/Payload/Monochrome.app"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier st.monochrome.ios.apoloqa" "$app/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Monochrome Apolo" "$app/Info.plist"
+          executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")"
+          test -x "$app/$executable"
+          (cd "$staging" && zip -qry "$GITHUB_WORKSPACE/dist/Monochrome-Apolo-QA-unsigned.ipa" Payload)
+          unzip -tq dist/Monochrome-Apolo-QA-unsigned.ipa
+          (cd dist && shasum -a 256 Monochrome-Apolo-QA-unsigned.ipa > SHA256SUMS.txt)
+
+      - name: Upload Apolo QA IPA
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'test/apolo-a2'
+        uses: actions/upload-artifact@v4
+        with:
+          name: monochrome-apolo-qa-unsigned
+          path: |
+            dist/Monochrome-Apolo-QA-unsigned.ipa
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
