@@ -60,7 +60,7 @@ class PlaybackService : MediaLibraryService() {
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
         val downloads = container.downloads
-        val sources = DefaultMediaSourceFactory(LocalFirstDataSource.Factory(dataSource, downloads::localPath))
+        val sources = DefaultMediaSourceFactory(LocalFirstDataSource.Factory(this, dataSource, downloads::localPath))
         player = ExoPlayer.Builder(this, DspRenderersFactory(this))
             .setMediaSourceFactory(sources)
             .setAudioAttributes(

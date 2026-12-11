@@ -281,6 +281,41 @@ fun RemoveDownloadsRow() {
 }
 
 @Composable
+fun DownloadLocationRow() {
+    val mono = LocalMono.current
+    val state by mono.downloads.state.collectAsStateWithLifecycle()
+    val mover = mono.container.downloadFolder
+    val folder = state.settings.folder
+    val name = remember(folder) { folder?.let(mover::label) }
+    val inFolder = state.items.count { it.uri != null }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null) {
+            mover.choose(tree)
+            mono.toast("Downloads will be saved to ${mover.label(tree.toString())}")
+        }
+    }
+    val choose = { runCatching { pick.launch(null) }; Unit }
+    DataRow(
+        "Download location",
+        if (name == null) "Inside the app · only Monochrome can see these files" else "$name · Artist/Album/Track, visible to other apps",
+        onClick = choose,
+    ) {
+        if (folder != null) SmallButton("In app") {
+            mover.reset()
+            mono.toast("New downloads stay inside the app")
+        }
+        SmallButton(if (folder == null) "Choose" else "Change", onClick = choose)
+    }
+    if (folder != null || inFolder > 0) Text(
+        if (folder != null) "Songs you already downloaded move there too. Removing a download deletes its file."
+        else "$inFolder ${if (inFolder == 1) "song stays" else "songs stay"} in the folder you picked before.",
+        style = MaterialTheme.typography.bodySmall,
+        color = Mono.Faint,
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+    )
+}
+
+@Composable
 fun DataLinkRow() {
     val mono = LocalMono.current
     DataRow("Data", "Backups, export formats, cache and local data", onClick = mono.openData)

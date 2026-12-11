@@ -20,6 +20,7 @@ import st.monochrome.app.data.Account
 import st.monochrome.app.data.CatalogApi
 import st.monochrome.app.data.CloudSync
 import st.monochrome.app.data.CoreBridge
+import st.monochrome.app.data.DownloadFolder
 import st.monochrome.app.data.Downloads
 import st.monochrome.app.data.Exporter
 import st.monochrome.app.data.HomeFeed
@@ -66,13 +67,14 @@ class AppContainer(private val context: Context) {
     val playlists = Playlists(core.playlists(), bridge.playlists.flow)
     val sync = CloudSync(core.sync(), bridge.sync)
     val home = HomeFeed(core.home(), bridge)
-    val downloads = Downloads(core.downloads(), bridge.downloads.flow, bridge.progress)
+    val downloads = Downloads(context, core.downloads(), bridge.downloads.flow, bridge.progress)
     val menu = Menu(core)
     val pages = Pages(core)
     val homePrefs = HomePrefs(context)
     val playlistIO = PlaylistIO(core)
     val offline = Offline(context, downloads)
     val exporter = Exporter(context, core)
+    val downloadFolder = DownloadFolder(context, core, downloads)
 
     init {
         CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {

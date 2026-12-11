@@ -2326,6 +2326,8 @@ public protocol DownloadsProtocol: AnyObject, Sendable {
     
     func localPath(trackId: String)  -> String?
     
+    func relocate(trackId: String, uri: String)  -> Bool
+    
     func remove(trackIds: [String]) 
     
     func removeAll() 
@@ -2335,6 +2337,8 @@ public protocol DownloadsProtocol: AnyObject, Sendable {
     func revision()  -> UInt64
     
     func setDownloadLiked(on: Bool) 
+    
+    func setFolder(folder: String?) 
     
     func setQuality(quality: StreamQuality?) 
     
@@ -2446,6 +2450,17 @@ open func localPath(trackId: String) -> String?  {
 })
 }
     
+open func relocate(trackId: String, uri: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mono_core_fn_method_downloads_relocate(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(trackId),
+        FfiConverterString.lower(uri),uniffiCallStatus
+    )
+})
+}
+    
 open func remove(trackIds: [String])  {try! rustCall() {
         uniffiCallStatus in
     uniffi_mono_core_fn_method_downloads_remove(
@@ -2485,6 +2500,15 @@ open func setDownloadLiked(on: Bool)  {try! rustCall() {
     uniffi_mono_core_fn_method_downloads_set_download_liked(
             self.uniffiCloneHandle(),
         FfiConverterBool.lower(on),uniffiCallStatus
+    )
+}
+}
+    
+open func setFolder(folder: String?)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_mono_core_fn_method_downloads_set_folder(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionString.lower(folder),uniffiCallStatus
     )
 }
 }
@@ -7955,6 +7979,7 @@ public struct DownloadItem: Equatable, Hashable {
     public var quality: StreamQuality
     public var state: DownloadState
     public var file: String?
+    public var uri: String?
     public var path: String?
     public var format: String
     public var lossless: Bool
@@ -7967,11 +7992,12 @@ public struct DownloadItem: Equatable, Hashable {
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(track: Track, quality: StreamQuality, state: DownloadState, file: String?, path: String?, format: String, lossless: Bool, bitrate: Int32?, bytes: Int64, total: Int64, error: String?, addedAt: Int64, completedAt: Int64) {
+    public init(track: Track, quality: StreamQuality, state: DownloadState, file: String?, uri: String?, path: String?, format: String, lossless: Bool, bitrate: Int32?, bytes: Int64, total: Int64, error: String?, addedAt: Int64, completedAt: Int64) {
         self.track = track
         self.quality = quality
         self.state = state
         self.file = file
+        self.uri = uri
         self.path = path
         self.format = format
         self.lossless = lossless
@@ -8003,6 +8029,7 @@ public struct FfiConverterTypeDownloadItem: FfiConverterRustBuffer {
                 quality: FfiConverterTypeStreamQuality.read(from: &buf), 
                 state: FfiConverterTypeDownloadState.read(from: &buf), 
                 file: FfiConverterOptionString.read(from: &buf), 
+                uri: FfiConverterOptionString.read(from: &buf), 
                 path: FfiConverterOptionString.read(from: &buf), 
                 format: FfiConverterString.read(from: &buf), 
                 lossless: FfiConverterBool.read(from: &buf), 
@@ -8020,6 +8047,7 @@ public struct FfiConverterTypeDownloadItem: FfiConverterRustBuffer {
         FfiConverterTypeStreamQuality.write(value.quality, into: &buf)
         FfiConverterTypeDownloadState.write(value.state, into: &buf)
         FfiConverterOptionString.write(value.file, into: &buf)
+        FfiConverterOptionString.write(value.uri, into: &buf)
         FfiConverterOptionString.write(value.path, into: &buf)
         FfiConverterString.write(value.format, into: &buf)
         FfiConverterBool.write(value.lossless, into: &buf)
@@ -8109,12 +8137,14 @@ public func FfiConverterTypeDownloadProgress_lift(_ buf: RustBuffer) throws -> D
 public struct DownloadSettings: Equatable, Hashable {
     public var quality: StreamQuality?
     public var liked: Bool
+    public var folder: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(quality: StreamQuality?, liked: Bool) {
+    public init(quality: StreamQuality?, liked: Bool, folder: String?) {
         self.quality = quality
         self.liked = liked
+        self.folder = folder
     }
 
     
@@ -8134,13 +8164,15 @@ public struct FfiConverterTypeDownloadSettings: FfiConverterRustBuffer {
         return
             try DownloadSettings(
                 quality: FfiConverterOptionTypeStreamQuality.read(from: &buf), 
-                liked: FfiConverterBool.read(from: &buf)
+                liked: FfiConverterBool.read(from: &buf), 
+                folder: FfiConverterOptionString.read(from: &buf)
         )
     }
 
     public static func write(_ value: DownloadSettings, into buf: inout [UInt8]) {
         FfiConverterOptionTypeStreamQuality.write(value.quality, into: &buf)
         FfiConverterBool.write(value.liked, into: &buf)
+        FfiConverterOptionString.write(value.folder, into: &buf)
     }
 }
 
@@ -15775,6 +15807,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_mono_core_checksum_method_downloads_local_path() != 54589) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mono_core_checksum_method_downloads_relocate() != 15968) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mono_core_checksum_method_downloads_remove() != 26574) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -15788,6 +15823,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mono_core_checksum_method_downloads_set_download_liked() != 9000) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mono_core_checksum_method_downloads_set_folder() != 9795) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mono_core_checksum_method_downloads_set_quality() != 15182) {

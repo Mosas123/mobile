@@ -214,6 +214,7 @@ fun SettingsScreen(contentPadding: PaddingValues) {
                 colors = monoSwitchColors(),
             )
         }
+        DownloadLocationRow()
         Text(
             "${downloads.completed} ${if (downloads.completed == 1) "song" else "songs"} · ${formatBytes(downloads.totalBytes)} used. Manage them in Library.",
             style = MaterialTheme.typography.bodySmall,

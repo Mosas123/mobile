@@ -37,7 +37,7 @@ internal class CoreBridge : CoreListener, ChallengeHandler {
     val profile = MutableStateFlow<Profile?>(null)
     val messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val authEvents = MutableSharedFlow<AuthEvent>(extraBufferCapacity = 8)
-    val downloads = Gated(DownloadsState(emptyList(), DownloadSettings(null, false), 0, 0, 0, 0))
+    val downloads = Gated(DownloadsState(emptyList(), DownloadSettings(null, false, null), 0, 0, 0, 0))
     val progress = MutableStateFlow<Map<String, DownloadProgress>>(emptyMap())
     val sync = MutableStateFlow(SyncStatus(false, 0, null))
     val apiRoot = MutableStateFlow(defaultApiRoot())

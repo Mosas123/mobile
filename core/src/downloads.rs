@@ -40,6 +40,8 @@ pub struct DownloadItem {
     pub state: DownloadState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uri: Option<String>,
     #[serde(skip)]
     pub path: Option<String>,
     #[serde(default)]
@@ -67,6 +69,8 @@ pub struct DownloadSettings {
     pub quality: Option<StreamQuality>,
     #[serde(default)]
     pub liked: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -153,7 +157,9 @@ impl DownloadIndex {
     }
 
     fn with_path(&self, mut i: DownloadItem) -> DownloadItem {
-        i.path = (i.state == DownloadState::Completed).then(|| i.file.as_ref().map(|f| self.dir.join(f).to_string_lossy().into_owned())).flatten();
+        i.path = (i.state == DownloadState::Completed)
+            .then(|| i.uri.clone().or_else(|| i.file.as_ref().map(|f| self.dir.join(f).to_string_lossy().into_owned())))
+            .flatten();
         i
     }
 
@@ -161,16 +167,20 @@ impl DownloadIndex {
         self.store.get().items.iter().find(|i| i.track.id == id).cloned()
     }
 
-    pub fn local(&self, id: &str) -> Option<(PathBuf, DownloadItem)> {
+    pub fn local(&self, id: &str) -> Option<(String, DownloadItem)> {
         let item = self.get(id).filter(|i| i.state == DownloadState::Completed)?;
+        if let Some(uri) = item.uri.clone() {
+            return Some((uri, item));
+        }
         let path = self.dir.join(item.file.as_ref()?);
-        path.is_file().then_some((path, item))
+        path.is_file().then(|| (path.to_string_lossy().into_owned(), item))
     }
 
     pub fn local_info(&self, id: &str) -> Option<StreamInfo> {
-        let (path, item) = self.local(id)?;
+        let (loc, item) = self.local(id)?;
+        let url = if item.uri.is_some() { loc } else { url::Url::from_file_path(&loc).ok()?.to_string() };
         Some(StreamInfo {
-            url: url::Url::from_file_path(&path).ok()?.to_string(),
+            url,
             format: item.format,
             source: "download".into(),
             lossless: item.lossless,
@@ -363,6 +373,7 @@ impl Downloads {
                             quality,
                             state: DownloadState::Queued,
                             file: None,
+                            uri: None,
                             path: None,
                             format: String::new(),
                             lossless: false,
@@ -552,7 +563,7 @@ impl Downloads {
     }
 
     pub fn local_path(&self, track_id: String) -> Option<String> {
-        self.index.local(&track_id).map(|(p, _)| p.to_string_lossy().into_owned())
+        self.index.local(&track_id).map(|(p, _)| p)
     }
 
     pub fn is_downloaded(&self, track_id: String) -> bool {
@@ -643,6 +654,32 @@ impl Downloads {
         }
     }
 
+    pub fn set_folder(&self, folder: Option<String>) {
+        let folder = folder.filter(|f| !f.is_empty());
+        self.edit(|idx| {
+            let changed = idx.settings.folder != folder;
+            idx.settings.folder = folder;
+            changed
+        })
+    }
+
+    pub fn relocate(&self, track_id: String, uri: String) -> bool {
+        let mut old = None;
+        self.edit(|idx| {
+            let Some(i) = idx.items.iter_mut().find(|i| i.track.id == track_id && i.state == DownloadState::Completed && i.uri.is_none()) else {
+                return false;
+            };
+            old = Some(i.clone());
+            i.uri = Some(uri);
+            i.file = None;
+            true
+        });
+        if let Some(i) = &old {
+            self.index.remove_files(i);
+        }
+        old.is_some()
+    }
+
     pub fn set_quality(&self, quality: Option<StreamQuality>) {
         self.edit(|idx| {
             let changed = idx.settings.quality != quality;
@@ -687,6 +724,7 @@ mod tests {
             quality: StreamQuality::Lossless,
             state,
             file: Some(format!("{id}.flac")),
+            uri: None,
             path: Some("/abs".into()),
             format: "flac".into(),
             lossless: true,
@@ -729,5 +767,12 @@ mod tests {
         assert!(idx.local("8").is_none());
         assert_eq!(idx.with_path(item("8", DownloadState::Queued)).path, None);
         let _ = std::fs::remove_file(idx.dir.join("7.flac"));
+        let mut ext = item("9", DownloadState::Completed);
+        ext.uri = Some("content://tree/9.flac".into());
+        ext.file = None;
+        idx.store.update(|_| Some(Index { items: vec![ext.clone()], ..Default::default() }));
+        assert_eq!(idx.local_info("9").unwrap().url, "content://tree/9.flac");
+        assert_eq!(idx.with_path(ext).path.as_deref(), Some("content://tree/9.flac"));
+        assert!(serde_json::to_string(&idx.items()[0]).unwrap().contains(r#""uri":"content://tree/9.flac""#));
     }
 }

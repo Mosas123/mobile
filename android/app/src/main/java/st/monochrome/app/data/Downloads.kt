@@ -1,5 +1,8 @@
 package st.monochrome.app.data
 
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
 import kotlinx.coroutines.flow.StateFlow
 import st.monochrome.core.DownloadProgress
 import st.monochrome.core.DownloadState
@@ -10,17 +13,51 @@ typealias DownloadItem = st.monochrome.core.DownloadItem
 typealias DownloadsState = st.monochrome.core.DownloadsState
 
 class Downloads internal constructor(
+    private val context: Context,
     private val core: CoreDownloads,
     val state: StateFlow<DownloadsState>,
     val progress: StateFlow<Map<String, DownloadProgress>>,
 ) {
     fun download(tracks: List<Track>) = core.download(tracks)
 
-    fun remove(ids: List<String>) = core.remove(ids)
+    fun remove(ids: List<String>) {
+        val byId = state.value.byId
+        val uris = ids.mapNotNull { byId[it]?.uri }
+        core.remove(ids)
+        drop(uris)
+    }
 
     fun cancel(ids: List<String>) = core.cancel(ids)
 
-    fun removeAll() = core.removeAll()
+    fun removeAll() {
+        val uris = state.value.items.mapNotNull { it.uri }
+        core.removeAll()
+        drop(uris)
+    }
+
+    fun setFolder(tree: String?) = core.setFolder(tree)
+
+    fun relocate(id: String, uri: String): Boolean = core.relocate(id, uri)
+
+    private fun drop(uris: List<String>) {
+        if (uris.isEmpty()) return
+        Thread {
+            uris.forEach { u -> runCatching { delete(Uri.parse(u)) } }
+        }.start()
+    }
+
+    private fun delete(doc: Uri) {
+        val resolver = context.contentResolver
+        DocumentsContract.deleteDocument(resolver, doc)
+        val tree = DocumentsContract.getTreeDocumentId(doc)
+        var dir = DocumentsContract.getDocumentId(doc).substringBeforeLast('/', "")
+        while (dir.startsWith("$tree/")) {
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(doc, dir)
+            val empty = resolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null)?.use { it.count == 0 } ?: false
+            if (!empty || !DocumentsContract.deleteDocument(resolver, DocumentsContract.buildDocumentUriUsingTree(doc, dir))) break
+            dir = dir.substringBeforeLast('/', "")
+        }
+    }
 
     fun retryFailed() = core.retryFailed()
 
