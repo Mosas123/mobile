@@ -44,7 +44,8 @@ final class PlayerEngine {
     @ObservationIgnored private let decoder = ApoloEngine(
         managesSystemMediaControls: false,
         managesAudioSession: false,
-        requiresFFmpeg: true
+        requiresFFmpeg: true,
+        prefetchRemoteRanges: true
     )
     @ObservationIgnored private var prepareTask: Task<Void, Never>?
     @ObservationIgnored private var observerTask: Task<Void, Never>?
@@ -70,10 +71,22 @@ final class PlayerEngine {
         self.downloads = downloads
         let trace = self.trace
         decoder.setDiagnosticHandler { event in trace.record("engine " + event) }
-        trace.record("app.session engine=dab1c3a ffmpeg=1888b40e route=ffmpeg")
+        trace.record("app.session engine=326118eb ffmpeg=1888b40e route=ffmpeg prefetch=on")
         observe()
         setupAudio()
         RemoteCommands.install(self)
+    }
+
+    private static let dolbySample = Track(
+        id: "qa:dolby-channel-id",
+        title: "Dolby Atmos Channel ID",
+        artists: [ArtistRef(id: "qa:dolby", name: "Dolby Laboratories")],
+        durationMs: 0
+    )
+    private static let dolbySampleURL = URL(string: "https://ott.dolby.com/OnDelKits/DDP/Dolby_Digital_Plus_Online_Delivery_Kit_v1.4.1/Test_Signals/muxed_streams/MP4/Example/ChID_voices_1280x720p_25fps_h264_6ch_640kbps_ddp_joc.mp4")
+
+    func playDolbySample() {
+        play([Self.dolbySample], from: "Playback Diagnostics")
     }
 
     func exportPlaybackTrace() throws -> URL {
@@ -366,19 +379,20 @@ final class PlayerEngine {
             do {
                 let info = try await self.resolve(item.track)
                 guard !Task.isCancelled, self.loadGeneration == generation else { return }
-                self.trace.record("app.source generation=\(generation) local=\(info.isLocal) lossless=\(info.lossless) bitrate=\(info.bitrate ?? 0)")
+                let qaSample = item.track.id == Self.dolbySample.id
+                self.trace.record("app.source generation=\(generation) local=\(info.isLocal) lossless=\(info.lossless) bitrate=\(info.bitrate ?? 0) dolbySample=\(qaSample)")
                 try await self.decoder.load(url: info.url, sourceMIMEType: info.format)
                 guard !Task.isCancelled, self.loadGeneration == generation else { return }
                 let format = self.decoder.diagnostics
-                self.trace.record("app.format generation=\(generation) codec=\(format.codec ?? "unknown") container=\(format.container ?? "unknown") rate=\(format.sampleRate ?? 0) channels=\(format.channels ?? 0)")
+                self.trace.record("app.format generation=\(generation) codec=\(format.codec ?? "unknown") container=\(format.container ?? "unknown") rate=\(format.sampleRate ?? 0) channels=\(format.channels ?? 0) atmosHint=\(format.isAtmos)")
                 self.stream = info
                 self.hasLoadedTrack = true
                 self.prepareTask = nil
-                self.library.recordPlay(item.track)
+                if !qaSample { self.library.recordPlay(item.track) }
                 if ms > 0 { await self.decoder.seek(to: ms / 1000) }
                 guard !Task.isCancelled, self.loadGeneration == generation else { return }
                 self.updatePlaybackState()
-                if !info.isLocal {
+                if !qaSample, !info.isLocal {
                     self.trace.record("app.probe.begin generation=\(generation)")
                     let details = await self.data.probe(info, trackId: item.track.id)
                     guard self.loadGeneration == generation else { return }
@@ -401,6 +415,11 @@ final class PlayerEngine {
     }
 
     private func resolve(_ track: Track) async throws -> StreamInfo {
+        if track.id == Self.dolbySample.id {
+            guard !downloads.offline else { throw MonoError.offline }
+            guard let url = Self.dolbySampleURL else { throw MonoError.unavailable }
+            return StreamInfo(url: url, format: "video/mp4", source: "Dolby QA", lossless: false, bitrate: nil, quality: .high)
+        }
         if data.localFile(trackId: track.id) != nil {
             return try await data.resolveStream(trackId: track.id, quality: library.state.quality)
         }
@@ -417,6 +436,10 @@ final class PlayerEngine {
         let generation = loadGeneration
         let tid = item.track.id
         trace.record("app.failure generation=\(generation) attempt=\(retries[tid, default: 0] + 1) code=\((err as NSError).code)")
+        if tid == Self.dolbySample.id {
+            setError(err)
+            return
+        }
         streams = streams.filter { !$0.key.hasPrefix(tid + "|") }
         if case MonoError.session = err {
             setError(err)
@@ -523,7 +546,7 @@ final class PlayerEngine {
         setAnchor(anchorMs, rate: isPlaying ? 1 : 0)
         switch state {
         case .playing:
-            if let tid = currentTrack?.id {
+            if let tid = currentTrack?.id, tid != Self.dolbySample.id {
                 retries[tid] = nil
                 if reported.insert(tid).inserted { data.reportStream(trackId: tid, ok: true) }
             }
@@ -585,6 +608,7 @@ final class PlayerEngine {
     private func remaining() -> Int { min(5, max(0, items.count - index - 1)) }
 
     func topUp() {
+        guard currentTrack?.id != Self.dolbySample.id else { return }
         if let radio { return radioTopUp(radio) }
         guard library.state.autoplay, !downloads.offline, !items.isEmpty, repeatMode == .off, autoTask == nil, remaining() <= 4,
               let cur = current?.track, autoFailedFor != cur.id
@@ -616,7 +640,8 @@ final class PlayerEngine {
     }
 
     func updateNowPlaying() {
-        ScrobbleHook.shared.update(current, playing: isPlaying)
+        let scrobbleItem = currentTrack?.id == Self.dolbySample.id ? nil : current
+        ScrobbleHook.shared.update(scrobbleItem, playing: isPlaying)
         guard let t = currentTrack else {
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             return

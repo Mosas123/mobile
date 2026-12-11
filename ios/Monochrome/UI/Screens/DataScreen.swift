@@ -111,6 +111,10 @@ struct DataSettingsScreen: View {
                 DataRow(title: "Apolo playback log", subtitle: "Save the current session’s playback events to Files") {
                     SmallButton(title: "Export") { exportPlaybackTrace() }
                 }
+                DataRow(title: "Dolby Atmos sample", subtitle: "Stream Dolby’s official channel-identification test") {
+                    SmallButton(title: "Play") { player.playDolbySample() }
+                        .disabled(downloads.offline)
+                }
                 DataDivider()
                 DataGroupTitle(title: "Backups")
                 DataRow(title: "Library Backup", subtitle: "Export or import your library and history as JSON") {
