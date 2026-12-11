@@ -45,7 +45,8 @@ final class PlayerEngine {
         managesSystemMediaControls: false,
         managesAudioSession: false,
         requiresFFmpeg: true,
-        prefetchRemoteRanges: true
+        prefetchRemoteRanges: true,
+        expandedRemotePrefetch: true
     )
     @ObservationIgnored private var prepareTask: Task<Void, Never>?
     @ObservationIgnored private var observerTask: Task<Void, Never>?
@@ -56,6 +57,9 @@ final class PlayerEngine {
     @ObservationIgnored private var lastClockSample: (time: CFTimeInterval, position: Double)?
     @ObservationIgnored private var nextClockSample: CFTimeInterval = 0
     @ObservationIgnored private var lastLoadingClock: TimeInterval?
+    @ObservationIgnored private var nextSourceTask: Task<Void, Never>?
+    @ObservationIgnored private var nextSourceID: UUID?
+    @ObservationIgnored private var nextSource: (id: UUID, quality: StreamQuality, info: StreamInfo, time: CFTimeInterval)?
     @ObservationIgnored private var autoTask: Task<Void, Never>?
     @ObservationIgnored private var autoFailedFor: String?
     @ObservationIgnored private var streams: [String: StreamInfo] = [:]
@@ -72,7 +76,7 @@ final class PlayerEngine {
         self.downloads = downloads
         let trace = self.trace
         decoder.setDiagnosticHandler { event in trace.record("engine " + event) }
-        trace.record("app.session engine=326118eb ffmpeg=1888b40e route=ffmpeg prefetch=on")
+        trace.record("app.session engine=eb5bad09 ffmpeg=1888b40e route=ffmpeg prefetch=expanded")
         observe()
         setupAudio()
         RemoteCommands.install(self)
@@ -232,6 +236,7 @@ final class PlayerEngine {
         trace.record("app.pause generation=\(loadGeneration)")
         lastClockSample = nil
         lastLoadingClock = nil
+        cancelNextSource()
         playWhenReady = false
         setAnchor(positionMs(), rate: 0)
         if hasLoadedTrack {
@@ -343,11 +348,47 @@ final class PlayerEngine {
     }
 
     private func queueChanged() {
+        prepareNextSource()
         topUp()
+    }
+
+    private func cancelNextSource() {
+        nextSourceTask?.cancel()
+        nextSourceTask = nil
+        nextSourceID = nil
+        nextSource = nil
+    }
+
+    private func prepareNextSource() {
+        guard isPlaying, repeatMode != .one, !downloads.offline,
+              let nextIndex, nextIndex != index,
+              currentTrack?.id != Self.dolbySample.id else {
+            cancelNextSource()
+            return
+        }
+        let item = items[nextIndex]
+        guard nextSourceID != item.id else { return }
+        cancelNextSource()
+        let quality = library.state.quality
+        let generation = loadGeneration
+        nextSourceID = item.id
+        nextSourceTask = Task(priority: .utility) { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard let self, !Task.isCancelled, self.isPlaying else { return }
+            self.trace.record("app.nextSource.begin generation=\(generation) quality=\(quality.rawValue)")
+            let info = try? await self.data.resolveStream(trackId: item.track.id, quality: quality)
+            guard !Task.isCancelled, self.loadGeneration == generation,
+                  self.nextSourceID == item.id, self.library.state.quality == quality else { return }
+            if let info {
+                self.nextSource = (item.id, quality, info, CACurrentMediaTime())
+            }
+            self.trace.record("app.nextSource.end generation=\(generation) ready=\(info != nil)")
+        }
     }
 
     private func cancelLoad() {
         loadGeneration += 1
+        cancelNextSource()
         lastClockSample = nil
         nextClockSample = 0
         lastLoadingClock = nil
@@ -360,6 +401,11 @@ final class PlayerEngine {
 
     private func startCurrent(at ms: Double, play: Bool, coalescingSeek: Bool = false) {
         guard let item = current else { return stop() }
+        let prepared = nextSource.flatMap { source in
+            source.id == item.id && source.quality == library.state.quality
+                && CACurrentMediaTime() - source.time < 120 && (!downloads.offline || source.info.isLocal)
+                ? source.info : nil
+        }
         cancelLoad()
         error = nil
         ended = false
@@ -384,7 +430,13 @@ final class PlayerEngine {
             do {
                 if coalescingSeek { try await Task.sleep(for: .milliseconds(80)) }
                 guard !Task.isCancelled, self.loadGeneration == generation else { return }
-                let info = try await self.resolve(item.track)
+                let info: StreamInfo
+                if let prepared, self.data.localFile(trackId: item.track.id) == nil {
+                    info = prepared
+                    self.trace.record("app.nextSource.hit generation=\(generation)")
+                } else {
+                    info = try await self.resolve(item.track)
+                }
                 guard !Task.isCancelled, self.loadGeneration == generation else { return }
                 let qaSample = item.track.id == Self.dolbySample.id
                 self.trace.record("app.source generation=\(generation) local=\(info.isLocal) lossless=\(info.lossless) bitrate=\(info.bitrate ?? 0) dolbySample=\(qaSample)")
@@ -563,6 +615,7 @@ final class PlayerEngine {
         setAnchor(anchorMs, rate: isPlaying ? 1 : 0)
         switch state {
         case .playing:
+            prepareNextSource()
             if let tid = currentTrack?.id, tid != Self.dolbySample.id {
                 retries[tid] = nil
                 if reported.insert(tid).inserted { data.reportStream(trackId: tid, ok: true) }
@@ -639,6 +692,7 @@ final class PlayerEngine {
             if recs.isEmpty { self.autoFailedFor = cur.id; return }
             guard self.library.state.autoplay, !self.items.isEmpty else { return }
             self.items += recs.map { QueueItem(track: $0, source: .auto, from: "Autoplay", seq: self.seq()) }
+            self.prepareNextSource()
         }
     }
 
@@ -653,6 +707,7 @@ final class PlayerEngine {
             self.radioLoading = false
             guard !recs.isEmpty else { return }
             self.items += recs.map { QueueItem(track: $0, source: .auto, from: radio.name, seq: self.seq()) }
+            self.prepareNextSource()
         }
     }
 
