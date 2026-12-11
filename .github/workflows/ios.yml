@@ -2,7 +2,7 @@ name: iOS
 
 on:
   push:
-    branches: [main]
+    branches: [main, test/apolo-a2]
     paths: ["ios/**", "core/**", ".github/workflows/ios.yml"]
   pull_request:
     paths: ["ios/**", "core/**", ".github/workflows/ios.yml"]
@@ -47,7 +47,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO
 
       - name: Package unsigned Apolo QA IPA
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'test/apolo-a2'
+        if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'test/apolo-a2') || (github.event_name == 'push' && github.ref_name == 'test/apolo-a2')
         shell: bash
         run: |
           set -euo pipefail
@@ -64,7 +64,7 @@ jobs:
           (cd dist && shasum -a 256 Monochrome-Apolo-QA-unsigned.ipa > SHA256SUMS.txt)
 
       - name: Upload Apolo QA IPA
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'test/apolo-a2'
+        if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'test/apolo-a2') || (github.event_name == 'push' && github.ref_name == 'test/apolo-a2')
         uses: actions/upload-artifact@v4
         with:
           name: monochrome-apolo-qa-unsigned
