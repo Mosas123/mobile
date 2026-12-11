@@ -219,7 +219,7 @@ final class PlayerEngine {
         let position = ended ? 0 : positionMs()
         if hasLoadedTrack, !ended, error == nil {
             playWhenReady = true
-            Audio.activate()
+            Audio.activate(multichannel: currentTrack?.id == Self.dolbySample.id)
             decoder.play()
             updateNowPlaying()
         } else if prepareTask == nil {
@@ -371,8 +371,10 @@ final class PlayerEngine {
         updateNowPlaying()
         guard play else { return }
 
-        Audio.activate()
+        let multichannel = item.track.id == Self.dolbySample.id
+        let multichannelConfigured = Audio.activate(multichannel: multichannel)
         let generation = loadGeneration
+        trace.record("app.audioSession generation=\(generation) multichannelRequested=\(multichannel) configurationSucceeded=\(multichannelConfigured)")
         trace.record("app.load generation=\(generation) quality=\(library.state.quality.rawValue) positionMs=\(Int(ms))")
         prepareTask = Task { [weak self] in
             guard let self else { return }
@@ -715,8 +717,18 @@ enum Audio {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, policy: .longFormAudio)
     }
 
-    static func activate() {
-        try? AVAudioSession.sharedInstance().setActive(true)
+    @discardableResult
+    static func activate(multichannel: Bool) -> Bool {
+        let session = AVAudioSession.sharedInstance()
+        var configured = false
+        do {
+            try session.setSupportsMultichannelContent(multichannel)
+            configured = true
+        } catch {
+            // Even if the route rejects multichannel, allow playback for QA.
+        }
+        try? session.setActive(true)
+        return configured
     }
 }
 
