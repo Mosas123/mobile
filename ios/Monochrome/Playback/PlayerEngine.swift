@@ -76,7 +76,7 @@ final class PlayerEngine {
         self.downloads = downloads
         let trace = self.trace
         decoder.setDiagnosticHandler { event in trace.record("engine " + event) }
-        trace.record("app.session engine=eb5bad09 ffmpeg=1888b40e route=ffmpeg prefetch=expanded")
+        trace.record("app.session engine=36734a3a ffmpeg=1888b40e route=ffmpeg prefetch=expanded")
         observe()
         setupAudio()
         RemoteCommands.install(self)
@@ -578,7 +578,7 @@ final class PlayerEngine {
         guard hasLoadedTrack else { return }
         let engineState = decoder.state
         let state: PlaybackState
-        if engineState == .loading, playWhenReady {
+        if engineState == .loading, playWhenReady, stream?.isLocal != false {
             let position = decoder.elapsed
             let advanced = lastLoadingClock.map { position > $0 + 0.01 } ?? false
             lastLoadingClock = position
@@ -630,7 +630,9 @@ final class PlayerEngine {
                 guard let self, self.loadGeneration == generation else { return }
                 await self.handleFailure(MonoError.server(message), item: item)
             }
-        case .idle, .loading, .paused:
+        case .loading:
+            cancelNextSource()
+        case .idle, .paused:
             break
         }
         updateNowPlaying()
