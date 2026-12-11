@@ -1,8 +1,7 @@
 use crate::downloads::DownloadIndex;
 use crate::error::{CoreError, Result};
 use crate::http::{android_uri_encode, enc, host_of, read_prefix, Ctx};
-use crate::json::*;
-use crate::rt::{now_ms, run, run_ok, spawn};
+use crate::rt::{now_ms, run, run_ok};
 use crate::session::Session;
 use crate::store::JsonFile;
 use std::collections::{BTreeMap, HashMap};
@@ -181,10 +180,6 @@ pub fn parse_head(b: &[u8]) -> Option<StreamProbe> {
     None
 }
 
-fn node_host(h: &str) -> bool {
-    h.strip_prefix("https://").and_then(|r| r.strip_suffix(".monochrome.st")).is_some_and(|l| !l.is_empty() && l.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
-}
-
 pub fn protect_url(absolute: &str, s: &str, root_host: Option<&str>) -> String {
     if s.is_empty() {
         return absolute.to_string();
@@ -223,7 +218,7 @@ pub struct Streams {
     session: Arc<Session>,
     downloads: Arc<DownloadIndex>,
     cache: Mutex<HashMap<String, StreamInfo>>,
-    failed: Mutex<HashMap<String, Vec<String>>>,
+    attempts: Mutex<HashMap<String, u32>>,
     probes: Mutex<HashMap<String, StreamProbe>>,
     saved: JsonFile<BTreeMap<String, String>>,
 }
@@ -236,7 +231,7 @@ impl Streams {
             session,
             downloads,
             cache: Mutex::default(),
-            failed: Mutex::default(),
+            attempts: Mutex::default(),
             probes: Mutex::default(),
             saved,
         }
@@ -253,11 +248,11 @@ impl Streams {
 
     pub fn clear(&self) {
         self.cache.lock().unwrap().clear();
-        self.failed.lock().unwrap().clear();
+        self.attempts.lock().unwrap().clear();
     }
 
-    fn failed_for(&self, track_id: &str) -> Vec<String> {
-        self.failed.lock().unwrap().get(track_id).cloned().unwrap_or_default()
+    fn attempt(&self, track_id: &str) -> u32 {
+        self.attempts.lock().unwrap().get(track_id).copied().unwrap_or(0)
     }
 
     pub async fn resolve_inner(&self, track_id: &str, quality: &str) -> Result<StreamInfo> {
@@ -282,15 +277,13 @@ impl Streams {
 
     async fn request(&self, track_id: &str, quality: &str, s: &str) -> Result<StreamInfo> {
         let root = self.ctx.root();
-        let exclude = self.failed_for(track_id).join(",");
-        let mut url = format!("{root}/play/{}?q={quality}", enc(track_id));
-        if !s.is_empty() {
-            url.push_str(&format!("&s={}", enc(s)));
+        let n = self.attempt(track_id);
+        let mut url = format!("{root}/listen/{}?q={quality}", enc(track_id));
+        if n > 0 {
+            url.push_str(&format!("&n={n}"));
         }
-        if !exclude.is_empty() {
-            url.push_str(&format!("&exclude={}", enc(&exclude)));
-        }
-        let res = self.ctx.http.get(&url).send().await?;
+        let stream_url = protect_url(&url, s, host_of(&root).as_deref());
+        let res = self.ctx.http.get(&stream_url).header("Range", "bytes=0-0").send().await?;
         let code = res.status().as_u16();
         if code == 401 {
             self.session.invalidate();
@@ -299,21 +292,30 @@ impl Streams {
         if !res.status().is_success() {
             return Err(CoreError::api(code, format!("No stream available ({code})")));
         }
-        let v: serde_json::Value = serde_json::from_str(&res.text().await?)?;
-        let o = v.as_object().ok_or_else(|| CoreError::Malformed("Malformed response".into()))?;
-        crate::audio::remember(track_id, o);
-        let path = content_of(o, "url").ok_or_else(|| CoreError::msg("No stream available"))?;
-        let base = content_of(o, "host").filter(|h| node_host(h)).unwrap_or_else(|| root.clone());
-        let absolute = if path.starts_with("http") { path } else { format!("{base}{path}") };
-        let stream_url = protect_url(&absolute, s, host_of(&root).as_deref());
+        let header = |k: &str| res.headers().get(k).and_then(|h| h.to_str().ok()).map(str::to_string);
+        let source = header("x-source").unwrap_or_default();
+        let bitrate = header("x-bitrate").and_then(|b| b.parse::<i32>().ok()).filter(|b| *b > 0);
+        let ctype = header("content-type").unwrap_or_default().to_ascii_lowercase();
+        let lossless = ctype.contains("flac") || (ctype.is_empty() && quality.eq_ignore_ascii_case("lossless"));
+        let format = if ctype.contains("flac") {
+            "flac"
+        } else if ctype.contains("mp4") || ctype.contains("aac") || ctype.contains("m4a") {
+            "aac"
+        } else if ctype.contains("mpeg") {
+            "mp3"
+        } else if ctype.contains("ogg") || ctype.contains("opus") {
+            "opus"
+        } else {
+            "audio"
+        };
         Ok(StreamInfo {
             url: stream_url,
-            format: content_of(o, "format").unwrap_or_else(|| "audio".into()),
-            source: content_of(o, "source").unwrap_or_default(),
-            lossless: bool_of(o, "lossless"),
-            bitrate: int_of(o, "bitrate"),
+            format: format.into(),
+            source,
+            lossless,
+            bitrate,
             quality: quality.into(),
-            excluded: self.failed_for(track_id).len() as i32,
+            excluded: n as i32,
             resolved_at: now_ms(),
         })
     }
@@ -353,12 +355,6 @@ impl Streams {
         self.probes.lock().unwrap().insert(info.url.clone(), p.clone());
         Some(p)
     }
-
-    async fn post_report(ctx: Arc<Ctx>, track_id: String, source: String, ok: bool, quality: String) {
-        let body = serde_json::json!({"source": source, "ok": ok, "q": quality}).to_string();
-        let url = format!("{}/play/{}/report", ctx.root(), enc(&track_id));
-        let _ = ctx.http.post(url).header("Content-Type", "text/plain; charset=utf-8").body(body).send().await;
-    }
 }
 
 #[uniffi::export]
@@ -380,20 +376,14 @@ impl Streams {
     }
 
     pub fn report(&self, track_id: String, ok: bool) {
-        let Some(info) = self.info_any(&track_id) else { return };
-        if info.source.is_empty() {
+        if ok || self.info_any(&track_id).is_none() {
             return;
         }
-        if !ok {
-            let mut f = self.failed.lock().unwrap();
-            let set = f.entry(track_id.clone()).or_default();
-            if !set.contains(&info.source) {
-                set.push(info.source.clone());
-            }
-            drop(f);
-            self.forget_inner(&track_id);
-        }
-        spawn(Self::post_report(self.ctx.clone(), track_id, info.source, ok, info.quality));
+        let mut a = self.attempts.lock().unwrap();
+        let n = a.entry(track_id.clone()).or_insert(0);
+        *n = (*n + 1).min(3);
+        drop(a);
+        self.forget_inner(&track_id);
     }
 
     pub fn probed(&self, info: StreamInfo) -> Option<StreamProbe> {
@@ -499,9 +489,6 @@ mod tests {
     fn protects_stream_urls() {
         let u = protect_url("https://senl.monochrome.st/a/b?x=1&s=old&y=a+b&x=2", "tok en", None);
         assert_eq!(u, "https://senl.monochrome.st/a/b?x=1&x=2&y=a%20b&s=tok%20en");
-        assert!(node_host("https://apiv2n2.monochrome.st"));
-        assert!(!node_host("https://evil.com/.monochrome.st"));
-        assert!(!node_host("https://a.monochrome.st.evil.com"));
         let u = protect_url("https://cdn.example.com/a?s=1", "t", Some("apiv2.monochrome.st"));
         assert_eq!(u, "https://cdn.example.com/a?s=1");
         let u = protect_url("https://my.host/a", "t", Some("my.host"));

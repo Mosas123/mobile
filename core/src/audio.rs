@@ -59,6 +59,7 @@ pub fn parse(o: &Obj) -> ReplayGainInfo {
     }
 }
 
+#[allow(dead_code)]
 pub fn remember(track_id: &str, o: &Obj) {
     let info = parse(o);
     let mut g = GAINS.lock().unwrap();
