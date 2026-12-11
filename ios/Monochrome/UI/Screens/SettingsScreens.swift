@@ -115,17 +115,10 @@ struct SettingsScreen: View {
                     Toggle("", isOn: Binding(get: { downloads.offlineMode }, set: { downloads.setOffline($0) }))
                         .labelsHidden().toggleStyle(MonoToggleStyle())
                 }
-                NavigationLink { PlaybackSettingsScreen().bottomBarInset() } label: {
-                    SettingRow(title: "Speed, crossfade & volume", subtitle: "Playback speed, gapless, crossfade and ReplayGain") {
-                        Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Mono.faint)
-                    }
-                }
-                .buttonStyle(RowPressStyle())
                 SettingRow(title: "Blocked content", subtitle: "Manage blocked artists, albums and tracks") { router.open(.blocked) }
                 SettingRow(title: "Home page", subtitle: "Choose what shows on Home", action: { router.open(.homeSettings) }) {
                     Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Mono.faint)
                 }
-                NavigationLink { AudioEffectsScreen().bottomBarInset() } label: { SettingRow(title: "Audio effects", subtitle: "Equalizer, AutoEQ, mono and spatial audio") }.buttonStyle(RowPressStyle())
                 SettingRow(title: "Scrobbling", subtitle: "Last.fm, ListenBrainz, Libre.fm and more") { scrobbling = true }
                 GroupDivider()
                 GroupTitle(title: "Storage")

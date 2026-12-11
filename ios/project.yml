@@ -2,7 +2,7 @@ name: Monochrome
 options:
   bundleIdPrefix: st.monochrome
   deploymentTarget:
-    iOS: "17.0"
+    iOS: "18.0"
   createIntermediateGroups: true
   developmentLanguage: en
 settings:
@@ -17,6 +17,9 @@ settings:
 packages:
   MonochromeCore:
     path: ../core/apple
+  ApoloEngine:
+    url: https://github.com/Mosas123/ApoloEngine
+    revision: dab1c3a38b01349daa77b131bc28f5bba9cfb7cf
 targets:
   Monochrome:
     type: application
@@ -25,6 +28,7 @@ targets:
       - path: Monochrome
     dependencies:
       - package: MonochromeCore
+      - package: ApoloEngine
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: st.monochrome.ios

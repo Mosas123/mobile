@@ -1,55 +1,6 @@
-import AVFoundation
 import Foundation
 import Observation
 import QuartzCore
-
-enum ReplayGainMode: String, CaseIterable, Sendable {
-    case off, track, album
-
-    var label: String { rawValue.capitalized }
-}
-
-@MainActor
-@Observable
-final class PlaybackSettings {
-    static let crossfadeOptions = [1, 2, 3, 4, 5, 6, 8, 10, 12]
-    static let speedRange = 0.25...4.0
-
-    var speed: Double { didSet { save(speed, "speed") } }
-    var preservePitch: Bool { didSet { save(preservePitch, "preservePitch") } }
-    var crossfade: Bool { didSet { save(crossfade, "crossfade") } }
-    var crossfadeSeconds: Int { didSet { save(crossfadeSeconds, "crossfadeSeconds") } }
-    var gapless: Bool { didSet { save(gapless, "gapless") } }
-    var replayGain: ReplayGainMode { didSet { save(replayGain.rawValue, "replayGain") } }
-    var preamp: Double { didSet { save(preamp, "preamp") } }
-    @ObservationIgnored var changed: (() -> Void)?
-
-    init() {
-        let d = UserDefaults.standard
-        func get<T>(_ key: String) -> T? { d.object(forKey: "playback." + key) as? T }
-        speed = min(max(get("speed") ?? 1, Self.speedRange.lowerBound), Self.speedRange.upperBound)
-        preservePitch = get("preservePitch") ?? true
-        crossfade = get("crossfade") ?? false
-        crossfadeSeconds = get("crossfadeSeconds") ?? 5
-        gapless = get("gapless") ?? true
-        replayGain = (get("replayGain") as String?).flatMap(ReplayGainMode.init) ?? .track
-        preamp = get("preamp") ?? 3
-    }
-
-    var pitchAlgorithm: AVAudioTimePitchAlgorithm { preservePitch ? .spectral : .varispeed }
-
-    var speedLabel: String { Self.speedLabel(speed) }
-
-    static func speedLabel(_ s: Double) -> String {
-        let r = (s * 100).rounded() / 100
-        return (r == r.rounded() ? String(format: "%.0f", r) : String(format: "%g", r)) + "x"
-    }
-
-    private func save(_ value: Any, _ key: String) {
-        UserDefaults.standard.set(value, forKey: "playback." + key)
-        changed?()
-    }
-}
 
 @MainActor
 @Observable
@@ -151,29 +102,6 @@ final class SleepTimer {
 }
 
 @MainActor
-final class Crossfade {
-    let old: AVQueuePlayer
-    let loader: AnyObject?
-    let gain: Double
-    let seconds: Double
-    let start = CACurrentMediaTime()
-    var task: Task<Void, Never>?
-
-    init(old: AVQueuePlayer, loader: AnyObject?, gain: Double, seconds: Double) {
-        self.old = old
-        self.loader = loader
-        self.gain = gain
-        self.seconds = seconds
-    }
-
-    var progress: Double { min(1, max(0, (CACurrentMediaTime() - start) / max(seconds, 0.05))) }
-}
-
-@MainActor
 final class PlaybackAudio {
-    let settings = PlaybackSettings()
     let sleep = SleepTimer()
-    var gain: Double = 1
-    var fade: Crossfade?
-    lazy var preloading = settings.gapless || settings.crossfade
 }

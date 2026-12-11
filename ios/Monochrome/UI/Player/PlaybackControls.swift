@@ -4,29 +4,10 @@ struct PlaybackQuickControls: View {
     @Environment(PlayerEngine.self) private var player
     @State private var sleeping = false
 
-    private static let speeds: [Double] = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4]
 
     var body: some View {
-        @Bindable var settings = player.audio.settings
         let sleep = player.audio.sleep
         HStack(spacing: 4) {
-            Menu {
-                Picker("Speed", selection: Binding(get: { settings.speed }, set: { settings.speed = $0 })) {
-                    ForEach(Self.speeds + (Self.speeds.contains(settings.speed) ? [] : [settings.speed]), id: \.self) { s in
-                        Text(PlaybackSettings.speedLabel(s)).tag(s)
-                    }
-                }
-                Toggle("Preserve pitch", isOn: $settings.preservePitch)
-            } label: {
-                ZStack(alignment: .bottom) {
-                    Text(settings.speedLabel)
-                        .font(.system(size: 15, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(settings.speed != 1 ? .white : .white.opacity(0.55))
-                        .frame(minWidth: 48, minHeight: 48)
-                    Circle().fill(.white).frame(width: 4, height: 4).padding(.bottom, 2).opacity(settings.speed != 1 ? 1 : 0)
-                }
-            }
-            .accessibilityLabel("Playback speed")
             Button { sleeping = true } label: {
                 ZStack(alignment: .bottom) {
                     HStack(spacing: 5) {
