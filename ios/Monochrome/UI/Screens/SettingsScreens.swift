@@ -66,6 +66,7 @@ struct SettingsScreen: View {
     @State private var editingAPI = false
     @State private var removingDownloads = false
     @State private var scrobbling = false
+    @AppStorage("playback.preferDolbyAtmos") private var preferAtmos = false
 
     var body: some View {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
@@ -105,6 +106,13 @@ struct SettingsScreen: View {
                     .mono(.bodySmall).foregroundStyle(Mono.faint)
                     .padding(.horizontal, 20).padding(.vertical, 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                SettingRow(
+                    title: "Prefer Dolby Atmos",
+                    subtitle: "Request an E-AC-3 JOC version when the provider has one"
+                ) {
+                    Toggle("", isOn: $preferAtmos)
+                        .labelsHidden().toggleStyle(MonoToggleStyle())
+                }
                 GroupDivider()
                 GroupTitle(title: "Playback")
                 SettingRow(title: "Autoplay", subtitle: "Keep playing similar songs when your queue ends", action: { player.setAutoplay(!library.state.autoplay) }) {

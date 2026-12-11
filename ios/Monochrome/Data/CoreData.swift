@@ -154,6 +154,17 @@ final class CoreData: MonoData, @unchecked Sendable {
         return s
     }
 
+    func resolveAtmosStream(trackId: String) async throws -> StreamInfo {
+        let info = try await mapped {
+            try await self.core.streams().resolve(
+                trackId: trackId,
+                quality: "DOLBY_ATMOS_EAC3_HIGH"
+            )
+        }
+        guard let s = StreamInfo(info) else { throw MonoError.unavailable }
+        return s
+    }
+
     func probe(_ stream: StreamInfo, trackId: String) async -> AudioProbe? {
         let streams = core.streams()
         let param = qualityInfo(quality: .init(stream.quality)).param

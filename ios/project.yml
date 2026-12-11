@@ -19,7 +19,7 @@ packages:
     path: ../core/apple
   ApoloEngine:
     url: https://github.com/Mosas123/ApoloEngine
-    revision: 36734a3a38f29643df55621756182d77f580e197
+    revision: 40150e7f4dc2c7cfed034333dc737d7f1e67cf6e
 targets:
   Monochrome:
     type: application

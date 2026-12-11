@@ -284,6 +284,11 @@ impl Streams {
         let root = self.ctx.root();
         let exclude = self.failed_for(track_id).join(",");
         let mut url = format!("{root}/play/{}?q={quality}", enc(track_id));
+        if quality.eq_ignore_ascii_case("dolby_atmos_eac3_high")
+            || quality.eq_ignore_ascii_case("dolby_atmos_eac3_low")
+        {
+            url.push_str("&formats=EAC3_JOC");
+        }
         if !s.is_empty() {
             url.push_str(&format!("&s={}", enc(s)));
         }

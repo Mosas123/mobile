@@ -179,6 +179,7 @@ protocol MonoData: AnyObject, Sendable {
     func publicPlaylist(_ id: String) async throws -> UserPlaylist
 
     func resolveStream(trackId: String, quality: StreamQuality) async throws -> StreamInfo
+    func resolveAtmosStream(trackId: String) async throws -> StreamInfo
     func probe(_ stream: StreamInfo, trackId: String) async -> AudioProbe?
     func reportStream(trackId: String, ok: Bool)
 

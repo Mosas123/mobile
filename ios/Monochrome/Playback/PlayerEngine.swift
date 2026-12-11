@@ -41,13 +41,7 @@ final class PlayerEngine {
     @ObservationIgnored private let data: MonoData
     @ObservationIgnored private let library: LibraryStore
     @ObservationIgnored private let downloads: DownloadStore
-    @ObservationIgnored private let decoder = ApoloEngine(
-        managesSystemMediaControls: false,
-        managesAudioSession: false,
-        requiresFFmpeg: true,
-        prefetchRemoteRanges: true,
-        expandedRemotePrefetch: true
-    )
+    @ObservationIgnored private var decoder = PlayerEngine.makeDecoder()
     @ObservationIgnored private var prepareTask: Task<Void, Never>?
     @ObservationIgnored private var observerTask: Task<Void, Never>?
     @ObservationIgnored private var loadGeneration = 0
@@ -59,7 +53,9 @@ final class PlayerEngine {
     @ObservationIgnored private var lastLoadingClock: TimeInterval?
     @ObservationIgnored private var nextSourceTask: Task<Void, Never>?
     @ObservationIgnored private var nextSourceID: UUID?
-    @ObservationIgnored private var nextSource: (id: UUID, quality: StreamQuality, info: StreamInfo, time: CFTimeInterval)?
+    @ObservationIgnored private var nextSource: (id: UUID, quality: StreamQuality, info: StreamInfo, engine: ApoloEngine, time: CFTimeInterval)?
+    @ObservationIgnored private var qualityUpgradeTask: Task<Void, Never>?
+    @ObservationIgnored private var stagedDecoder: ApoloEngine?
     @ObservationIgnored private var autoTask: Task<Void, Never>?
     @ObservationIgnored private var autoFailedFor: String?
     @ObservationIgnored private var streams: [String: StreamInfo] = [:]
@@ -74,12 +70,28 @@ final class PlayerEngine {
         self.data = data
         self.library = library
         self.downloads = downloads
-        let trace = self.trace
-        decoder.setDiagnosticHandler { event in trace.record("engine " + event) }
-        trace.record("app.session engine=36734a3a ffmpeg=1888b40e route=ffmpeg prefetch=expanded")
+        wireDiagnostics(decoder, role: "active")
+        trace.record("app.session engine=40150e7f ffmpeg=1888b40e route=ffmpeg prefetch=adaptive")
         observe()
         setupAudio()
         RemoteCommands.install(self)
+    }
+
+    private static func makeDecoder() -> ApoloEngine {
+        ApoloEngine(
+            managesSystemMediaControls: false,
+            managesAudioSession: false,
+            requiresFFmpeg: true,
+            prefetchRemoteRanges: true,
+            expandedRemotePrefetch: true
+        )
+    }
+
+    private func wireDiagnostics(_ engine: ApoloEngine, role: String) {
+        let trace = self.trace
+        engine.setDiagnosticHandler { event in
+            trace.record("engine.\(role) " + event)
+        }
     }
 
     private static let dolbySample = Track(
@@ -237,6 +249,7 @@ final class PlayerEngine {
         lastClockSample = nil
         lastLoadingClock = nil
         cancelNextSource()
+        cancelQualityUpgrade()
         playWhenReady = false
         setAnchor(positionMs(), rate: 0)
         if hasLoadedTrack {
@@ -356,11 +369,20 @@ final class PlayerEngine {
         nextSourceTask?.cancel()
         nextSourceTask = nil
         nextSourceID = nil
+        nextSource?.engine.stop()
         nextSource = nil
+    }
+
+    private func cancelQualityUpgrade() {
+        qualityUpgradeTask?.cancel()
+        qualityUpgradeTask = nil
+        if stagedDecoder !== decoder { stagedDecoder?.stop() }
+        stagedDecoder = nil
     }
 
     private func prepareNextSource() {
         guard isPlaying, repeatMode != .one, !downloads.offline,
+              qualityUpgradeTask == nil, stagedDecoder == nil,
               let nextIndex, nextIndex != index,
               currentTrack?.id != Self.dolbySample.id else {
             cancelNextSource()
@@ -376,13 +398,36 @@ final class PlayerEngine {
             try? await Task.sleep(for: .seconds(3))
             guard let self, !Task.isCancelled, self.isPlaying else { return }
             self.trace.record("app.nextSource.begin generation=\(generation) quality=\(quality.rawValue)")
-            let info = try? await self.data.resolveStream(trackId: item.track.id, quality: quality)
+            let info = try? await self.resolveDesiredStream(trackId: item.track.id, quality: quality)
             guard !Task.isCancelled, self.loadGeneration == generation,
                   self.nextSourceID == item.id, self.library.state.quality == quality else { return }
             if let info {
-                self.nextSource = (item.id, quality, info, CACurrentMediaTime())
+                let engine = Self.makeDecoder()
+                self.wireDiagnostics(engine, role: "next")
+                engine.volume = 0
+                do {
+                    try await engine.load(
+                        url: info.url,
+                        sourceMIMEType: info.format,
+                        isAtmos: info.isAtmos
+                    )
+                    engine.pause()
+                    guard !Task.isCancelled, self.loadGeneration == generation,
+                          self.nextSourceID == item.id,
+                          self.library.state.quality == quality,
+                          !self.buffering else {
+                        engine.stop()
+                        return
+                    }
+                    self.nextSource = (item.id, quality, info, engine, CACurrentMediaTime())
+                    self.trace.record("app.nextAudio.ready generation=\(generation) quality=\(quality.rawValue) atmos=\(info.isAtmos)")
+                } catch {
+                    engine.stop()
+                }
             }
-            self.trace.record("app.nextSource.end generation=\(generation) ready=\(info != nil)")
+            self.trace.record("app.nextSource.end generation=\(generation) ready=\(self.nextSource != nil)")
+            if self.nextSource == nil { self.nextSourceID = nil }
+            self.nextSourceTask = nil
         }
     }
 
@@ -394,6 +439,7 @@ final class PlayerEngine {
         lastLoadingClock = nil
         prepareTask?.cancel()
         prepareTask = nil
+        cancelQualityUpgrade()
         hasLoadedTrack = false
         playbackState = .idle
         decoder.stop()
@@ -402,9 +448,15 @@ final class PlayerEngine {
     private func startCurrent(at ms: Double, play: Bool, coalescingSeek: Bool = false) {
         guard let item = current else { return stop() }
         let prepared = nextSource.flatMap { source in
-            source.id == item.id && source.quality == library.state.quality
-                && CACurrentMediaTime() - source.time < 120 && (!downloads.offline || source.info.isLocal)
-                ? source.info : nil
+            ms == 0 && !coalescingSeek
+                && source.id == item.id && source.quality == library.state.quality
+                && CACurrentMediaTime() - source.time < 600 && (!downloads.offline || source.info.isLocal)
+                ? source : nil
+        }
+        if prepared != nil {
+            nextSource = nil
+            nextSourceID = nil
+            nextSourceTask = nil
         }
         cancelLoad()
         error = nil
@@ -425,22 +477,50 @@ final class PlayerEngine {
         let generation = loadGeneration
         trace.record("app.audioSession generation=\(generation) multichannelRequested=\(multichannel) configurationSucceeded=\(multichannelConfigured)")
         trace.record("app.load generation=\(generation) quality=\(library.state.quality.rawValue) positionMs=\(Int(ms))")
+        if let prepared, ms == 0, !coalescingSeek {
+            decoder = prepared.engine
+            decoder.volume = Float(audio.sleep.fade)
+            stream = prepared.info
+            hasLoadedTrack = true
+            playbackState = decoder.state
+            trace.record("app.nextAudio.hit generation=\(generation) ageMs=\(Int((CACurrentMediaTime() - prepared.time) * 1000))")
+            if !multichannel, prepared.info.isAtmos {
+                let configured = Audio.activate(multichannel: true)
+                trace.record("app.audioSession generation=\(generation) multichannelRequested=true configurationSucceeded=\(configured)")
+            }
+            decoder.play()
+            library.recordPlay(item.track)
+            updatePlaybackState()
+            prepareTask = Task { [weak self] in
+                guard let self else { return }
+                let details = await self.data.probe(prepared.info, trackId: item.track.id)
+                guard self.loadGeneration == generation,
+                      self.stream?.url == prepared.info.url else { return }
+                self.probe = details
+                self.prepareTask = nil
+            }
+            return
+        }
         prepareTask = Task { [weak self] in
             guard let self else { return }
             do {
                 if coalescingSeek { try await Task.sleep(for: .milliseconds(80)) }
                 guard !Task.isCancelled, self.loadGeneration == generation else { return }
                 let info: StreamInfo
-                if let prepared, self.data.localFile(trackId: item.track.id) == nil {
-                    info = prepared
-                    self.trace.record("app.nextSource.hit generation=\(generation)")
-                } else {
-                    info = try await self.resolve(item.track)
-                }
+                let resolution = try await self.resolveForStart(item.track)
+                info = resolution.info
                 guard !Task.isCancelled, self.loadGeneration == generation else { return }
                 let qaSample = item.track.id == Self.dolbySample.id
                 self.trace.record("app.source generation=\(generation) local=\(info.isLocal) lossless=\(info.lossless) bitrate=\(info.bitrate ?? 0) dolbySample=\(qaSample)")
-                try await self.decoder.load(url: info.url, sourceMIMEType: info.format)
+                if !qaSample, info.isAtmos {
+                    let configured = Audio.activate(multichannel: true)
+                    self.trace.record("app.audioSession generation=\(generation) multichannelRequested=true configurationSucceeded=\(configured)")
+                }
+                try await self.decoder.load(
+                    url: info.url,
+                    sourceMIMEType: info.format,
+                    isAtmos: info.isAtmos
+                )
                 guard !Task.isCancelled, self.loadGeneration == generation else { return }
                 let format = self.decoder.diagnostics
                 self.trace.record("app.format generation=\(generation) codec=\(format.codec ?? "unknown") container=\(format.container ?? "unknown") rate=\(format.sampleRate ?? 0) channels=\(format.channels ?? 0) atmosHint=\(format.isAtmos)")
@@ -451,10 +531,19 @@ final class PlayerEngine {
                 if ms > 0 { await self.decoder.seek(to: ms / 1000) }
                 guard !Task.isCancelled, self.loadGeneration == generation else { return }
                 self.updatePlaybackState()
+                if let targetTask = resolution.targetTask {
+                    self.scheduleQualityUpgrade(
+                        targetTask,
+                        item: item,
+                        generation: generation,
+                        initial: info
+                    )
+                }
                 if !qaSample, !info.isLocal {
                     self.trace.record("app.probe.begin generation=\(generation)")
                     let details = await self.data.probe(info, trackId: item.track.id)
-                    guard self.loadGeneration == generation else { return }
+                    guard self.loadGeneration == generation,
+                          self.stream?.url == info.url else { return }
                     self.probe = details
                     self.trace.record("app.probe.end generation=\(generation) identified=\(details != nil)")
                 }
@@ -471,6 +560,233 @@ final class PlayerEngine {
         isPlaying = false
         buffering = false
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+    }
+
+    private struct StartResolution {
+        let info: StreamInfo
+        let targetTask: Task<StreamInfo, Error>?
+    }
+
+    private func resolveDesiredStream(trackId: String, quality: StreamQuality) async throws -> StreamInfo {
+        if quality == .lossless,
+           UserDefaults.standard.bool(forKey: "playback.preferDolbyAtmos") {
+            do {
+                let atmos = try await data.resolveAtmosStream(trackId: trackId)
+                if atmos.isAtmos {
+                    trace.record("app.atmos.accept track=\(trackId) format=\(atmos.format)")
+                    return atmos
+                }
+                trace.record("app.atmos.reject track=\(trackId) reason=notJOC format=\(atmos.format)")
+            } catch {
+                trace.record("app.atmos.unavailable track=\(trackId) code=\((error as NSError).code)")
+            }
+        }
+        return try await data.resolveStream(trackId: trackId, quality: quality)
+    }
+
+    private func resolveForStart(_ track: Track) async throws -> StartResolution {
+        if track.id == Self.dolbySample.id || data.localFile(trackId: track.id) != nil || downloads.offline {
+            return StartResolution(info: try await resolve(track), targetTask: nil)
+        }
+        let desired = library.state.quality
+        let fast: StreamQuality? = switch desired {
+        case .lossless: .high
+        case .high: .low
+        case .low: nil
+        }
+        guard let fast else {
+            return StartResolution(
+                info: try await resolveDesiredStream(trackId: track.id, quality: desired),
+                targetTask: nil
+            )
+        }
+
+        let targetTask = Task { [weak self] () throws -> StreamInfo in
+            guard let self else { throw CancellationError() }
+            return try await self.resolveDesiredStream(trackId: track.id, quality: desired)
+        }
+        let fastTask = Task { [weak self] () throws -> StreamInfo in
+            guard let self else { throw CancellationError() }
+            return try await self.data.resolveStream(trackId: track.id, quality: fast)
+        }
+        let results = AsyncStream<(target: Bool, info: StreamInfo?)> { continuation in
+            Task {
+                let result = await targetTask.result
+                continuation.yield((true, try? result.get()))
+            }
+            Task {
+                let result = await fastTask.result
+                continuation.yield((false, try? result.get()))
+            }
+        }
+        var winner: (target: Bool, info: StreamInfo?) = (false, nil)
+        var completed = 0
+        for await value in results {
+            completed += 1
+            if value.info != nil {
+                winner = value
+                break
+            }
+            if completed == 2 { break }
+        }
+        guard let info = winner.info else { throw MonoError.unavailable }
+        if winner.target {
+            fastTask.cancel()
+            trace.record("app.fastStart winner=target quality=\(desired.rawValue)")
+            return StartResolution(info: info, targetTask: nil)
+        }
+        trace.record("app.fastStart winner=fast quality=\(fast.rawValue) target=\(desired.rawValue)")
+        return StartResolution(info: info, targetTask: targetTask)
+    }
+
+    private func streamRank(_ info: StreamInfo) -> Int {
+        if info.isAtmos { return 4 }
+        if info.lossless || info.quality == .lossless { return 3 }
+        if info.quality == .high { return 2 }
+        return 1
+    }
+
+    private func scheduleQualityUpgrade(
+        _ targetTask: Task<StreamInfo, Error>,
+        item: QueueItem,
+        generation: Int,
+        initial: StreamInfo
+    ) {
+        qualityUpgradeTask?.cancel()
+        qualityUpgradeTask = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if self.loadGeneration == generation {
+                    self.qualityUpgradeTask = nil
+                    self.prepareNextSource()
+                }
+            }
+            guard let target = try? await targetTask.value,
+                  !Task.isCancelled,
+                  self.loadGeneration == generation,
+                  self.current?.id == item.id,
+                  self.streamRank(target) > self.streamRank(initial),
+                  target.url != initial.url else {
+                self.trace.record("app.upgrade.skip generation=\(generation)")
+                return
+            }
+            await self.stageQualityUpgrade(
+                target,
+                item: item,
+                generation: generation,
+                from: initial
+            )
+        }
+    }
+
+    private func stageQualityUpgrade(
+        _ target: StreamInfo,
+        item: QueueItem,
+        generation: Int,
+        from initial: StreamInfo
+    ) async {
+        guard playWhenReady, current?.id == item.id else { return }
+        let stage = Self.makeDecoder()
+        wireDiagnostics(stage, role: "upgrade")
+        stage.volume = 0
+        stagedDecoder = stage
+        let began = CACurrentMediaTime()
+        trace.record("app.upgrade.begin generation=\(generation) from=\(initial.quality.rawValue) to=\(target.quality.rawValue) atmos=\(target.isAtmos)")
+        do {
+            try await stage.load(
+                url: target.url,
+                sourceMIMEType: target.format,
+                isAtmos: target.isAtmos
+            )
+            stage.pause()
+        } catch {
+            trace.record("app.upgrade.rollback generation=\(generation) reason=open code=\((error as NSError).code)")
+            if stagedDecoder === stage { stagedDecoder = nil }
+            stage.stop()
+            return
+        }
+
+        var readyPosition: TimeInterval?
+        var lastPreparation: TimeInterval = 0
+        for attempt in 0..<2 where readyPosition == nil {
+            guard !Task.isCancelled, loadGeneration == generation,
+                  current?.id == item.id, playWhenReady else { break }
+            let lead = attempt == 0 ? 4.0 : min(max(lastPreparation + 2.0, 6.0), 18.0)
+            let targetPosition = decoder.elapsed + lead
+            if durationMs > 0, targetPosition >= Double(durationMs) / 1000 - 2 { break }
+            let seekBegan = CACurrentMediaTime()
+            await stage.seek(to: targetPosition)
+            stage.play()
+            let deadline = CACurrentMediaTime() + 18
+            while CACurrentMediaTime() < deadline {
+                guard !Task.isCancelled, loadGeneration == generation,
+                      current?.id == item.id, playWhenReady else { break }
+                if case .failed = stage.state { break }
+                if stage.state == .playing, stage.elapsed >= targetPosition + 0.04 {
+                    stage.pause()
+                    readyPosition = stage.elapsed
+                    break
+                }
+                try? await Task.sleep(for: .milliseconds(40))
+            }
+            lastPreparation = CACurrentMediaTime() - seekBegan
+            if let position = readyPosition, decoder.elapsed > position + 0.10 {
+                readyPosition = nil
+            }
+        }
+
+        guard let handoffPosition = readyPosition,
+              !Task.isCancelled, loadGeneration == generation,
+              current?.id == item.id, playWhenReady else {
+            trace.record("app.upgrade.rollback generation=\(generation) reason=preroll elapsedMs=\(Int((CACurrentMediaTime() - began) * 1000))")
+            if stagedDecoder === stage { stagedDecoder = nil }
+            stage.stop()
+            return
+        }
+
+        while decoder.elapsed < handoffPosition - 0.045 {
+            guard !Task.isCancelled, loadGeneration == generation,
+                  current?.id == item.id, playWhenReady else {
+                stage.stop()
+                if stagedDecoder === stage { stagedDecoder = nil }
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(15))
+        }
+        guard decoder.elapsed <= handoffPosition + 0.14 else {
+            trace.record("app.upgrade.rollback generation=\(generation) reason=missedHandoff")
+            stage.stop()
+            if stagedDecoder === stage { stagedDecoder = nil }
+            return
+        }
+
+        let old = decoder
+        let baseVolume = Float(audio.sleep.fade)
+        stage.play()
+        for step in 1...10 {
+            guard !Task.isCancelled, loadGeneration == generation,
+                  current?.id == item.id, playWhenReady else {
+                stage.stop()
+                old.volume = baseVolume
+                if stagedDecoder === stage { stagedDecoder = nil }
+                return
+            }
+            let fraction = Float(step) / 10
+            stage.volume = baseVolume * fraction
+            old.volume = baseVolume * (1 - fraction)
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        decoder = stage
+        stagedDecoder = nil
+        stream = target
+        playbackState = stage.state
+        old.stop()
+        trace.record("app.upgrade.commit generation=\(generation) handoffGapMs=\(Int(abs(stage.elapsed - handoffPosition) * 1000)) elapsedMs=\(Int((CACurrentMediaTime() - began) * 1000)) atmos=\(target.isAtmos)")
+        updatePlaybackState()
+        updateNowPlaying()
+        let details = await data.probe(target, trackId: item.track.id)
+        guard loadGeneration == generation, stream?.url == target.url else { return }
+        probe = details
     }
 
     private func resolve(_ track: Track) async throws -> StreamInfo {

@@ -139,6 +139,11 @@ struct StreamInfo: Sendable {
     var excluded: Int = 0
     var resolvedAt: Int64 = 0
     var isLocal: Bool { url.isFileURL }
+    var isAtmos: Bool {
+        let value = format.lowercased()
+        return value.contains("eac3") || value.contains("ec-3")
+            || value.contains("joc") || value.contains("atmos")
+    }
 }
 
 struct AudioProbe: Sendable, Equatable {
