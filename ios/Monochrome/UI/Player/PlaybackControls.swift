@@ -2,12 +2,23 @@ import SwiftUI
 
 struct PlaybackQuickControls: View {
     @Environment(PlayerEngine.self) private var player
+    @Environment(Router.self) private var router
     @State private var sleeping = false
-
 
     var body: some View {
         let sleep = player.audio.sleep
         HStack(spacing: 4) {
+            Button {
+                player.markAudioCut()
+                router.showToast("Audio cut marked")
+            } label: {
+                Image(systemName: "flag")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.55))
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+            .buttonStyle(PressStyle(scale: 0.9))
+            .accessibilityLabel("Mark audio cut")
             Button { sleeping = true } label: {
                 ZStack(alignment: .bottom) {
                     HStack(spacing: 5) {

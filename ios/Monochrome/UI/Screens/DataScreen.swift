@@ -92,6 +92,7 @@ struct ExportFiles: Identifiable {
 }
 
 struct DataSettingsScreen: View {
+    @Environment(PlayerEngine.self) private var player
     @Environment(AppModel.self) private var model
     @Environment(DownloadStore.self) private var downloads
     @Environment(Router.self) private var router
@@ -106,6 +107,11 @@ struct DataSettingsScreen: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
+                DataGroupTitle(title: "Playback Diagnostics")
+                DataRow(title: "Apolo playback log", subtitle: "Save the current session’s playback events to Files") {
+                    SmallButton(title: "Export") { exportPlaybackTrace() }
+                }
+                DataDivider()
                 DataGroupTitle(title: "Backups")
                 DataRow(title: "Library Backup", subtitle: "Export or import your library and history as JSON") {
                     SmallButton(title: "Export") { backup(.library) }
@@ -196,6 +202,14 @@ struct DataSettingsScreen: View {
 
     private func measure() async {
         cacheBytes = await ImagePipeline.shared.diskUsage + URLCache.shared.currentDiskUsage
+    }
+
+    private func exportPlaybackTrace() {
+        do {
+            files = ExportFiles(urls: [try player.exportPlaybackTrace()], done: "Playback log exported")
+        } catch {
+            router.showToast("Couldn’t export the playback log")
+        }
     }
 
     private func backup(_ kind: BackupKind) {

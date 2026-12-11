@@ -1,5 +1,7 @@
+import Dispatch
 import Foundation
 import Observation
+import os
 import QuartzCore
 
 @MainActor
@@ -104,4 +106,36 @@ final class SleepTimer {
 @MainActor
 final class PlaybackAudio {
     let sleep = SleepTimer()
+}
+
+/// Bounded, in-memory trace shared by the app and Apolo's worker callbacks.
+final class PlaybackTrace: Sendable {
+    private struct Buffer: Sendable {
+        var entries = Array(repeating: "", count: 4096)
+        var next = 0
+        var count = 0
+    }
+
+    private let started = DispatchTime.now().uptimeNanoseconds
+    private let buffer = OSAllocatedUnfairLock(initialState: Buffer())
+
+    func record(_ event: String) {
+        let message = String(event.prefix(512))
+        buffer.withLock { buffer in
+            let ms = (DispatchTime.now().uptimeNanoseconds - started) / 1_000_000
+            buffer.entries[buffer.next] = "\(ms) \(message)"
+            buffer.next = (buffer.next + 1) % buffer.entries.count
+            buffer.count = min(buffer.count + 1, buffer.entries.count)
+        }
+    }
+
+    func export() throws -> URL {
+        let snapshot = buffer.withLock { $0 }
+        let start = (snapshot.next + snapshot.entries.count - snapshot.count) % snapshot.entries.count
+        let lines = (0..<snapshot.count).map { snapshot.entries[(start + $0) % snapshot.entries.count] }
+        let header = "Monochrome Apolo playback trace v1 · relative time in ms"
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Monochrome-Apolo-Playback.txt")
+        try ([header] + lines).joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
+        return url
+    }
 }

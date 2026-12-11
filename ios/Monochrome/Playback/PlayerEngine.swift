@@ -51,6 +51,9 @@ final class PlayerEngine {
     @ObservationIgnored private var loadGeneration = 0
     @ObservationIgnored private var hasLoadedTrack = false
     @ObservationIgnored private var playbackState: PlaybackState = .idle
+    @ObservationIgnored private let trace = PlaybackTrace()
+    @ObservationIgnored private var lastClockSample: (time: CFTimeInterval, position: Double)?
+    @ObservationIgnored private var nextClockSample: CFTimeInterval = 0
     @ObservationIgnored private var autoTask: Task<Void, Never>?
     @ObservationIgnored private var autoFailedFor: String?
     @ObservationIgnored private var streams: [String: StreamInfo] = [:]
@@ -65,9 +68,20 @@ final class PlayerEngine {
         self.data = data
         self.library = library
         self.downloads = downloads
+        let trace = self.trace
+        decoder.setDiagnosticHandler { event in trace.record("engine " + event) }
+        trace.record("app.session engine=dab1c3a ffmpeg=1888b40e route=ffmpeg")
         observe()
         setupAudio()
         RemoteCommands.install(self)
+    }
+
+    func exportPlaybackTrace() throws -> URL {
+        try trace.export()
+    }
+
+    func markAudioCut() {
+        trace.record("app.audioCut generation=\(loadGeneration) positionMs=\(Int(positionMs()))")
     }
 
     var current: QueueItem? { items.indices.contains(index) ? items[index] : nil }
@@ -201,6 +215,8 @@ final class PlayerEngine {
     }
 
     func pause() {
+        trace.record("app.pause generation=\(loadGeneration)")
+        lastClockSample = nil
         playWhenReady = false
         setAnchor(positionMs(), rate: 0)
         if hasLoadedTrack {
@@ -241,6 +257,8 @@ final class PlayerEngine {
     func seek(to ms: Double) {
         guard active, ms.isFinite else { return }
         let target = min(max(0, ms), Double(durationMs))
+        trace.record("app.seek generation=\(loadGeneration) targetMs=\(Int(target))")
+        lastClockSample = nil
         if ended || !hasLoadedTrack {
             startCurrent(at: target, play: playWhenReady)
             return
@@ -315,6 +333,8 @@ final class PlayerEngine {
 
     private func cancelLoad() {
         loadGeneration += 1
+        lastClockSample = nil
+        nextClockSample = 0
         prepareTask?.cancel()
         prepareTask = nil
         hasLoadedTrack = false
@@ -340,13 +360,17 @@ final class PlayerEngine {
 
         Audio.activate()
         let generation = loadGeneration
+        trace.record("app.load generation=\(generation) quality=\(library.state.quality.rawValue) positionMs=\(Int(ms))")
         prepareTask = Task { [weak self] in
             guard let self else { return }
             do {
                 let info = try await self.resolve(item.track)
                 guard !Task.isCancelled, self.loadGeneration == generation else { return }
+                self.trace.record("app.source generation=\(generation) local=\(info.isLocal) lossless=\(info.lossless) bitrate=\(info.bitrate ?? 0)")
                 try await self.decoder.load(url: info.url, sourceMIMEType: info.format)
                 guard !Task.isCancelled, self.loadGeneration == generation else { return }
+                let format = self.decoder.diagnostics
+                self.trace.record("app.format generation=\(generation) codec=\(format.codec ?? "unknown") container=\(format.container ?? "unknown") rate=\(format.sampleRate ?? 0) channels=\(format.channels ?? 0)")
                 self.stream = info
                 self.hasLoadedTrack = true
                 self.prepareTask = nil
@@ -355,9 +379,11 @@ final class PlayerEngine {
                 guard !Task.isCancelled, self.loadGeneration == generation else { return }
                 self.updatePlaybackState()
                 if !info.isLocal {
+                    self.trace.record("app.probe.begin generation=\(generation)")
                     let details = await self.data.probe(info, trackId: item.track.id)
                     guard self.loadGeneration == generation else { return }
                     self.probe = details
+                    self.trace.record("app.probe.end generation=\(generation) identified=\(details != nil)")
                 }
             } catch {
                 guard !Task.isCancelled, self.loadGeneration == generation else { return }
@@ -390,6 +416,7 @@ final class PlayerEngine {
     private func handleFailure(_ err: Error, item: QueueItem) async {
         let generation = loadGeneration
         let tid = item.track.id
+        trace.record("app.failure generation=\(generation) attempt=\(retries[tid, default: 0] + 1) code=\((err as NSError).code)")
         streams = streams.filter { !$0.key.hasPrefix(tid + "|") }
         if case MonoError.session = err {
             setError(err)
@@ -468,6 +495,7 @@ final class PlayerEngine {
     private func updatePlaybackState() {
         guard hasLoadedTrack else { return }
         let state = decoder.state
+        samplePlaybackClock(state: state)
         if state != .finished {
             let position = decoder.elapsed
             if position.isFinite {
@@ -480,6 +508,16 @@ final class PlayerEngine {
         }
         guard state != playbackState else { return }
         playbackState = state
+        let label: String
+        switch state {
+        case .idle: label = "idle"
+        case .loading: label = "loading"
+        case .playing: label = "playing"
+        case .paused: label = "paused"
+        case .finished: label = "finished"
+        case .failed: label = "failed"
+        }
+        trace.record("app.state generation=\(loadGeneration) state=\(label)")
         isPlaying = state == .playing && playWhenReady
         buffering = playWhenReady && (state == .loading || state == .idle)
         setAnchor(anchorMs, rate: isPlaying ? 1 : 0)
@@ -503,6 +541,24 @@ final class PlayerEngine {
             break
         }
         updateNowPlaying()
+    }
+
+    private func samplePlaybackClock(state: PlaybackState) {
+        guard state == .playing, playWhenReady else {
+            lastClockSample = nil
+            return
+        }
+        let now = CACurrentMediaTime()
+        guard now >= nextClockSample else { return }
+        let position = decoder.elapsed
+        guard position.isFinite else { return }
+        nextClockSample = now + 1
+        if let previous = lastClockSample {
+            let wallMs = Int((now - previous.time) * 1000)
+            let mediaMs = String(format: "%.0f", (position - previous.position) * 1000)
+            trace.record("app.clock generation=\(loadGeneration) positionMs=\(String(format: "%.0f", position * 1000)) wallDeltaMs=\(wallMs) mediaDeltaMs=\(mediaMs)")
+        }
+        lastClockSample = (now, position)
     }
 
     private func itemEnded() {
